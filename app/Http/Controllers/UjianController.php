@@ -16,42 +16,87 @@ use App\Imports\JadwalUjianImport;
 
 class UjianController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
         $user = auth()->user();
 
-        $data_jenis = \App\Models\JenisUjian::all();
-        $data_kelas = \App\Models\Kelas::all(); 
-        $data_guru  = \App\Models\Guru::all(); 
+        $data_jenis = \App\Models\JenisUjian::orderBy('id', 'asc')->get();
+        $data_kelas = \App\Models\Kelas::orderBy('nama_kelas', 'asc')->get();
+        $data_guru  = \App\Models\Guru::orderBy('nama', 'asc')->get();
+
+        $queryUjian = \App\Models\Ujian::with(['mapel', 'kelas', 'jenisUjian', 'guru'])
+            ->orderBy('created_at', 'desc');
 
         if ($user->role == 'admin') {
-            $data_ujian = \App\Models\Ujian::with(['mapel', 'kelas', 'jenisUjian', 'guru'])->orderBy('created_at', 'desc')->get();
-            $data_mapel = \App\Models\Mapel::all();
-            $jadwal_kertas = \App\Models\JadwalUjianKertas::with(['kelas', 'jenisUjian'])
-                                            ->orderBy('tanggal', 'asc')
-                                            ->orderBy('jam_mulai', 'asc')
-                                            ->get();
-            
-        } elseif ($user->role == 'guru') {
-            $guru_id = \App\Models\Guru::where('user_id', $user->id)->value('id');
-            if (!$guru_id) $guru_id = 0; 
+            $data_mapel = \App\Models\Mapel::orderBy('nama_mapel', 'asc')->get();
+        } else {
+            $guru_id = \App\Models\Guru::where('user_id', $user->id)->value('id') ?? 0;
 
-            $data_ujian = \App\Models\Ujian::with(['mapel', 'kelas', 'jenisUjian', 'guru'])
-                                           ->where('guru_id', $guru_id)
-                                           ->orderBy('created_at', 'desc')
-                                           ->get();
+            $queryUjian->where('guru_id', $guru_id);
 
-            
             $mapel_diampu_ids = DB::table('pembelajarans')
-                                  ->where('guru_id', $guru_id)
-                                  ->pluck('mapel_id')
-                                  ->unique();
+                ->where('guru_id', $guru_id)
+                ->pluck('mapel_id')
+                ->unique();
 
-            $data_mapel = \App\Models\Mapel::whereIn('id', $mapel_diampu_ids)->get();
-            
+            $data_mapel = \App\Models\Mapel::whereIn('id', $mapel_diampu_ids)
+                ->orderBy('nama_mapel', 'asc')
+                ->get();
         }
 
-        return view('admin.ujian.index', compact('data_ujian', 'data_jenis', 'data_kelas', 'data_mapel', 'data_guru','jadwal_kertas'));
+        // Filter pencarian server-side (cepat untuk ratusan jadwal)
+        if ($request->filled('q')) {
+            $q = trim($request->q);
+            $queryUjian->where(function ($sub) use ($q) {
+                $sub->where('judul_ujian', 'like', "%{$q}%")
+                    ->orWhereHas('mapel', fn($m) => $m->where('nama_mapel', 'like', "%{$q}%"))
+                    ->orWhereHas('kelas', fn($k) => $k->where('nama_kelas', 'like', "%{$q}%"))
+                    ->orWhereHas('guru', fn($g) => $g->where('nama', 'like', "%{$q}%"));
+            });
+        }
+
+        if ($request->filled('jenis_ujian_id')) {
+            $queryUjian->where('jenis_ujian_id', $request->jenis_ujian_id);
+        }
+
+        if ($request->filled('kelas_id')) {
+            $queryUjian->where('kelas_id', $request->kelas_id);
+        }
+
+        $data_ujian = $queryUjian->paginate(25)->withQueryString();
+
+        return view('admin.ujian.index', compact(
+            'data_ujian',
+            'data_jenis',
+            'data_kelas',
+            'data_mapel',
+            'data_guru'
+        ));
+    }
+
+    public function kertas(Request $request)
+    {
+        $queryKertas = \App\Models\JadwalUjianKertas::with(['kelas', 'jenisUjian'])
+            ->orderBy('tanggal', 'asc')
+            ->orderBy('jam_mulai', 'asc');
+
+        if ($request->filled('jenis_ujian_id')) {
+            $queryKertas->where('jenis_ujian_id', $request->jenis_ujian_id);
+        }
+
+        if ($request->filled('kelas_id')) {
+            $queryKertas->where('kelas_id', $request->kelas_id);
+        }
+
+        $jadwal_kertas = $queryKertas->paginate(30)->withQueryString();
+        $data_jenis    = \App\Models\JenisUjian::orderBy('id', 'asc')->get();
+        $data_kelas    = \App\Models\Kelas::orderBy('nama_kelas', 'asc')->get();
+
+        return view('admin.ujian.kertas', compact(
+            'jadwal_kertas',
+            'data_jenis',
+            'data_kelas'
+        ));
     }
 
     public function storeJenis(Request $request)
@@ -63,14 +108,13 @@ class UjianController extends Controller
 
     public function store(Request $request)
     {
-        // Validasi diperbarui untuk mengakomodasi metode ujian[cite: 6]
         $data = $request->validate([
             'judul_ujian' => 'required',
             'jenis_ujian_id' => 'required',
             'kelas_id' => 'required|array',
             'mapel_id' => 'required',
             'metode_ujian' => 'required|in:gform,cbt', 
-            'link_gform' => 'nullable|url', // Tidak lagi required
+            'link_gform' => 'nullable|url',
             'waktu_mulai' => 'required|date',
             'waktu_selesai' => 'required|date|after:waktu_mulai',
             'durasi' => 'required|numeric|min:10',
@@ -82,7 +126,6 @@ class UjianController extends Controller
             $guru_id = \App\Models\Guru::where('user_id', auth()->id())->value('id');
         }
 
-        // Paksa link_gform menjadi null jika metode yang dipilih adalah cbt
         $link_gform = $request->metode_ujian == 'cbt' ? null : $request->link_gform;
 
         foreach ($request->kelas_id as $kelas) {
@@ -92,7 +135,7 @@ class UjianController extends Controller
                 'kelas_id' => $kelas,
                 'mapel_id' => $request->mapel_id,
                 'metode_ujian' => $request->metode_ujian,
-                'link_gform' => $link_gform, // Variabel yang sudah difilter
+                'link_gform' => $link_gform,
                 'waktu_mulai' => $request->waktu_mulai,
                 'waktu_selesai' => $request->waktu_selesai,
                 'durasi' => $request->durasi,
@@ -105,14 +148,13 @@ class UjianController extends Controller
 
     public function update(Request $request, $id)
     {
-        // Validasi diperbarui[cite: 6]
         $data = $request->validate([
             'judul_ujian' => 'required',
             'jenis_ujian_id' => 'required',
             'kelas_id' => 'required',
             'mapel_id' => 'required',
             'metode_ujian' => 'required|in:gform,cbt',
-            'link_gform' => 'nullable|url', // Tidak lagi required
+            'link_gform' => 'nullable|url',
             'waktu_mulai' => 'required|date',
             'waktu_selesai' => 'required|date|after:waktu_mulai',
             'durasi' => 'required|numeric|min:10',
@@ -128,7 +170,6 @@ class UjianController extends Controller
             }
         }
 
-        // Hapus link_gform jika guru mengubah metode dari gform menjadi cbt
         $link_gform = $request->metode_ujian == 'cbt' ? null : $request->link_gform;
 
         $ujian->update([
@@ -170,19 +211,16 @@ class UjianController extends Controller
     {
         $request->validate(['siswa_id' => 'required']);
 
-        // 1. Hapus status selesai & nilai akhir di dashboard
         DB::table('hasil_ujians')
             ->where('ujian_id', $ujian_id)
             ->where('siswa_id', $request->siswa_id)
             ->delete();
 
-        // 2. Hapus rekam jejak jawaban (khusus jika metode CBT)
         DB::table('jawaban_siswas')
             ->where('ujian_id', $ujian_id)
             ->where('siswa_id', $request->siswa_id)
             ->delete();
 
-        // 3. (Opsional) Hapus tabel lama untuk berjaga-jaga
         DB::table('ujian_siswas')
             ->where('ujian_id', $ujian_id)
             ->where('siswa_id', $request->siswa_id)
@@ -222,13 +260,8 @@ class UjianController extends Controller
 
     public function hasilUjian($id)
     {
-        // Ambil data ujian beserta relasi mapel dan kelas
         $ujian = \App\Models\Ujian::with(['mapel', 'kelas'])->findOrFail($id);
-        
-        // Ambil daftar seluruh siswa di kelas tersebut
         $siswas = \App\Models\Siswa::where('kelas_id', $ujian->kelas_id)->orderBy('nama', 'asc')->get();
-        
-        // Ambil data hasil ujian dari database, lalu jadikan array dengan key siswa_id agar mudah dicocokkan
         $hasil = \App\Models\HasilUjian::where('ujian_id', $id)->get()->keyBy('siswa_id');
 
         return view('admin.ujian.hasil', compact('ujian', 'siswas', 'hasil'));
@@ -237,7 +270,7 @@ class UjianController extends Controller
     public function toggleStatus($id)
     {
         $ujian = \App\Models\Ujian::findOrFail($id);
-        $ujian->is_active = !$ujian->is_active; // Membalikkan status 0/1
+        $ujian->is_active = !$ujian->is_active;
         $ujian->save();
         
         $pesan = $ujian->is_active ? 'Akses ujian DIBUKA! Siswa sekarang bisa masuk.' : 'Akses ujian DITUTUP (Dikunci)!';
@@ -250,7 +283,6 @@ class UjianController extends Controller
             return back()->with('error', 'Pilih minimal satu jadwal ujian dengan mencentang kotaknya!');
         }
 
-        // Ambil status dari parameter URL (1 untuk Buka, 0 untuk Tutup)
         $status = $request->query('status'); 
 
         \App\Models\Ujian::whereIn('id', $request->ids)->update(['is_active' => $status]);
@@ -261,11 +293,8 @@ class UjianController extends Controller
 
     public function resetSemua($ujian_id)
     {
-        // 1. Hapus semua data hasil ujian
         DB::table('hasil_ujians')->where('ujian_id', $ujian_id)->delete();
-        // 2. Hapus rekam jejak klik jawaban CBT
         DB::table('jawaban_siswas')->where('ujian_id', $ujian_id)->delete();
-        // 3. (Opsional) Bersihkan jejak ujian siswas
         DB::table('ujian_siswas')->where('ujian_id', $ujian_id)->delete();
 
         return back()->with('success', 'Seluruh data ujian berhasil di-reset. Semua siswa di kelas ini kembali berstatus Belum Mengerjakan!');
@@ -275,17 +304,15 @@ class UjianController extends Controller
     {
         $ujian = \App\Models\Ujian::findOrFail($ujian_id);
         $siswas = \App\Models\Siswa::where('kelas_id', $ujian->kelas_id)->get();
-$total_soal = $ujian->soals()->count();
+        $total_soal = $ujian->soals()->count();
         $hitung_ditutup = 0;
 
         if ($ujian->metode_ujian == 'cbt' && $total_soal > 0) {
             foreach ($siswas as $siswa) {
-                // Cek apakah siswa belum submit (belum punya nilai akhir)
                 $sudah_selesai = \App\Models\HasilUjian::where('ujian_id', $ujian_id)
                                     ->where('siswa_id', $siswa->id)->exists();
 
                 if (!$sudah_selesai) {
-                    // Tarik paksa jawaban yang ada dan hitung nilainya
                     $jumlah_benar = \App\Models\JawabanSiswa::where('ujian_id', $ujian_id)
                                         ->where('siswa_id', $siswa->id)
                                         ->where('is_benar', 1)->count();
@@ -308,7 +335,6 @@ $total_soal = $ujian->soals()->count();
             }
         }
 
-        // Kunci (gembok) portal ujian ini dari dashboard
         $ujian->update(['is_active' => 0]);
 
         return back()->with('success', "Ujian berhasil ditutup paksa! Sebanyak $hitung_ditutup siswa yang masih terjebak/belum klik Selesai telah dinilai secara otomatis.");
@@ -326,7 +352,6 @@ $total_soal = $ujian->soals()->count();
         $jumlahTersinkron = 0;
 
         foreach ($hasilUjian as $hasil) {
-            // Cari data nilai rapor yang mungkin sudah diisi TP-nya oleh guru
             $nilaiExisting = \App\Models\Nilai::where('siswa_id', $hasil->siswa_id)
                 ->where('mapel_id', $ujian->mapel_id)
                 ->where('jenis_ujian_id', $ujian->jenis_ujian_id)
@@ -337,7 +362,6 @@ $total_soal = $ujian->soals()->count();
             $s3 = $nilaiExisting->sumatif_3 ?? 0;
             $nilaiUjianBaru = $hasil->nilai_akhir;
 
-            // Hitung ulang Nilai Akhir Rapor sesuai rumus Kurikulum Merdeka
             $rataSumatif = ($s1 + $s2 + $s3) / 3;
             $nilaiAkhirRapor = round(($rataSumatif + $nilaiUjianBaru) / 2);
 
@@ -393,6 +417,7 @@ $total_soal = $ujian->soals()->count();
             'tanggal'     => 'required|date',
             'jam_mulai'   => 'required',
             'jam_selesai' => 'required',
+            'kode_mapel'  => 'nullable|string|max:50',
             'nama_mapel'  => 'required|string|max:255',
             'ruang'       => 'nullable|string|max:100',
         ]);
@@ -402,7 +427,8 @@ $total_soal = $ujian->soals()->count();
             'tanggal'     => $request->tanggal,
             'jam_mulai'   => $request->jam_mulai,
             'jam_selesai' => $request->jam_selesai,
-            'nama_mapel'  => $request->nama_mapel,
+            'kode_mapel'  => $request->kode_mapel ? strtoupper(trim($request->kode_mapel)) : null,
+            'nama_mapel'  => strtoupper(trim($request->nama_mapel)),
             'ruang'       => $request->ruang,
         ]);
 
@@ -436,6 +462,7 @@ $total_soal = $ujian->soals()->count();
 
         return back()->with('success', "Berhasil menghapus {$jumlah} baris jadwal ujian kertas!");
     }
+
     public function cetakJadwalPanitia(Request $request)
     {
         $request->validate([
@@ -452,7 +479,6 @@ $total_soal = $ujian->soals()->count();
             }, 'siswas_count')
             ->orderBy('nama_kelas', 'asc');
 
-        // Helper kondisi jenjang SMA vs SMK
         $filterJenjangSma = function ($q) {
             $q->where('nama_kelas', 'LIKE', '%SMA%')
               ->orWhere('nama_kelas', 'LIKE', '%MIPA%')
@@ -467,7 +493,6 @@ $total_soal = $ujian->soals()->count();
               ->where('nama_kelas', 'NOT LIKE', '%FASE E%');
         };
 
-        // Helper kondisi tingkat 10, 11, 12
         $filterTingkat = function ($q, $angka, $romawi) {
             $q->where('nama_kelas', 'LIKE', "{$angka} %")
               ->orWhere('nama_kelas', 'LIKE', "{$angka}-%")
@@ -581,7 +606,6 @@ $total_soal = $ujian->soals()->count();
         $jenisUjian = \App\Models\JenisUjian::findOrFail($request->jenis_ujian_id);
         $targetKelas = $request->kelas_id;
 
-        // 1. Ambil daftar kelas sesuai pilihan tanpa bergantung pada relasi siswas()
         $queryKelas = \App\Models\Kelas::orderBy('nama_kelas', 'asc');
 
         if ($targetKelas === 'sma') {
@@ -604,7 +628,6 @@ $total_soal = $ujian->soals()->count();
 
         $daftarKelas = $queryKelas->get();
 
-        // 2. Cek apakah memilih 1 jadwal spesifik (hanya berlaku jika pilih 1 kelas)
         $jadwalTerpilih = ($targetKelas !== 'all' && $targetKelas !== 'sma' && $targetKelas !== 'smk' && $request->filled('jadwal_kertas_id'))
             ? \App\Models\JadwalUjianKertas::find($request->jadwal_kertas_id)
             : null;
@@ -612,7 +635,6 @@ $total_soal = $ujian->soals()->count();
         \Carbon\Carbon::setLocale('id');
 
         $daftarHalaman = $daftarKelas->map(function ($kelas) use ($jadwalTerpilih) {
-            // Query langsung ke model Siswa berdasarkan kelas_id
             $dataSiswa = \App\Models\Siswa::where('kelas_id', $kelas->id)
                 ->orderBy('nama', 'asc')
                 ->get();
@@ -687,7 +709,6 @@ $total_soal = $ujian->soals()->count();
                 ->orderBy('nis', 'asc')
                 ->get();
 
-            // Ambil nama ruang dari jadwal kertas jika ada, jika tidak pakai default "RUANG {NAMA_KELAS}"
             $jadwalSample = \App\Models\JadwalUjianKertas::where('jenis_ujian_id', $jenisUjian->id)
                 ->where('kelas_id', $kelas->id)
                 ->first();
@@ -732,30 +753,31 @@ $total_soal = $ujian->soals()->count();
     }
 
     public function storeJadwalKertas(Request $request)
-{
-    $request->validate([
-        'jenis_ujian_id' => 'required',
-        'nama_mapel'     => 'required|string|max:150',
-        'tanggal'        => 'required|date',
-        'jam_mulai'      => 'required',
-        'jam_selesai'    => 'required',
-        'ruang'          => 'nullable|string|max:100',
-        'kelas_ids'      => 'required|array|min:1',
-    ]);
-
-    foreach ($request->kelas_ids as $kelasId) {
-        \App\Models\JadwalUjianKertas::create([
-            'jenis_ujian_id' => $request->jenis_ujian_id,
-            'kelas_id'       => $kelasId,
-            'nama_mapel'     => strtoupper(trim($request->nama_mapel)),
-            'tanggal'        => $request->tanggal,
-            'jam_mulai'      => $request->jam_mulai,
-            'jam_selesai'    => $request->jam_selesai,
-            'ruang'          => $request->ruang,
+    {
+        $request->validate([
+            'jenis_ujian_id' => 'required',
+            'kode_mapel'     => 'nullable|string|max:50',
+            'nama_mapel'     => 'required|string|max:150',
+            'tanggal'        => 'required|date',
+            'jam_mulai'      => 'required',
+            'jam_selesai'    => 'required',
+            'ruang'          => 'nullable|string|max:100',
+            'kelas_ids'      => 'required|array|min:1',
         ]);
-    }
 
-    return back()->with('success', 'Jadwal ujian kertas berhasil ditambahkan untuk ' . count($request->kelas_ids) . ' kelas.');
-}
-    
+        foreach ($request->kelas_ids as $kelasId) {
+            \App\Models\JadwalUjianKertas::create([
+                'jenis_ujian_id' => $request->jenis_ujian_id,
+                'kelas_id'       => $kelasId,
+                'kode_mapel'     => $request->kode_mapel ? strtoupper(trim($request->kode_mapel)) : null,
+                'nama_mapel'     => strtoupper(trim($request->nama_mapel)),
+                'tanggal'        => $request->tanggal,
+                'jam_mulai'      => $request->jam_mulai,
+                'jam_selesai'    => $request->jam_selesai,
+                'ruang'          => $request->ruang,
+            ]);
+        }
+
+        return back()->with('success', 'Jadwal ujian kertas berhasil ditambahkan untuk ' . count($request->kelas_ids) . ' kelas.');
+    }
 }

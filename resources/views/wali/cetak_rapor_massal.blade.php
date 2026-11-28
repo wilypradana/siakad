@@ -105,9 +105,9 @@
             <div class="mb-3">
             <div class="d-flex align-items-center justify-content-between px-2">
                 <!-- Logo Kiri: Dinas Pendidikan -->
-                <div style="width: 72px; text-align: left;">
+               <!-- <div style="width: 72px; text-align: left;">
                     <img src="{{ asset('images/logo-dinas.png') }}" alt="Logo Dinas Pendidikan" style="width: 65px; height: 65px; object-fit: contain;">
-                </div>
+                </div>-->
 
                 <!-- Judul Tengah -->
                 <div class="text-center flex-grow-1 px-2">
@@ -117,9 +117,9 @@
                 </div>
 
                 <!-- Logo Kanan: Sekolah (Otomatis SMA atau SMK) -->
-                <div style="width: 72px; text-align: right;">
+                <!--<div style="width: 72px; text-align: right;">
                     <img src="{{ $logo_sekolah }}" alt="Logo {{ $nama_sekolah_singkat }}" style="width: 80px; height: 80px; object-fit: contain;">
-                </div>
+                </div>-->
             </div>
             <hr class="border-2 border-dark opacity-100 my-2">
         </div>

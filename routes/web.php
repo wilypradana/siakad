@@ -93,7 +93,9 @@ Route::middleware(['auth', 'role:admin'])->prefix('admin')->group(function () {
     Route::post('/ujian/import-jadwal', [UjianController::class, 'importJadwal'])->name('admin.ujian.import_jadwal');
     Route::get('/siswa/cetak-kartu-jadwal', [SiswaController::class, 'cetakKartuDenganJadwal'])->name('admin.siswa.cetak_kartu_jadwal');
 
-    // Kelola Jadwal Ujian Kertas (Offline)
+
+    // Halaman & CRUD Jadwal Ujian Kertas (Offline)
+    Route::get('/ujian/kertas', [UjianController::class, 'kertas'])->name('admin.ujian.kertas');
     Route::post('/ujian/jadwal-kertas', [UjianController::class, 'storeJadwalKertas'])->name('admin.ujian.store_jadwal_kertas');
     Route::put('/ujian/jadwal-kertas/{id}', [UjianController::class, 'updateJadwalKertas'])->name('admin.ujian.update_jadwal_kertas');
     Route::delete('/ujian/jadwal-kertas/{id}', [UjianController::class, 'destroyJadwalKertas'])->name('admin.ujian.destroy_jadwal_kertas');
