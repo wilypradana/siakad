@@ -182,7 +182,7 @@
         <div class="d-flex align-items-center flex-wrap gap-2">
             {{-- Filter Cepat Server-Side (Jenis Ujian & Kelas) --}}
             <form action="{{ route('admin.ujian.kertas') }}" method="GET" class="d-flex align-items-center flex-wrap gap-2">
-                <select name="jenis_ujian_id" class="form-select form-select-sm border shadow-none" style="width: 170px; border-radius: 8px;" onchange="this.form.submit()">
+                <select name="jenis_ujian_id" id="filter_jenis_ujian_kertas" class="form-select form-select-sm border shadow-none" style="width: 170px; border-radius: 8px;" onchange="this.form.submit()">
                     <option value="">-- Semua Jenis --</option>
                     @foreach($data_jenis as $jenis)
                         <option value="{{ $jenis->id }}" {{ request('jenis_ujian_id') == $jenis->id ? 'selected' : '' }}>{{ $jenis->nama_jenis }}</option>
@@ -328,7 +328,7 @@
                         <select name="jenis_ujian_id" class="form-select shadow-none" required>
                             <option value="">-- Pilih Jenis Ujian --</option>
                             @foreach($data_jenis as $jenis)
-                                <option value="{{ $jenis->id }}">{{ $jenis->nama_jenis }}</option>
+                                <option value="{{ $jenis->id }}" {{ (string) $jenisAktifId === (string) $jenis->id ? 'selected' : '' }}>{{ $jenis->nama_jenis }}</option>
                             @endforeach
                         </select>
                     </div>
@@ -370,7 +370,7 @@
                         <label class="form-label small fw-bold text-dark">Pilih Jenis Ujian</label>
                         <select name="jenis_ujian_id" class="form-select shadow-none" required>
                             @foreach($data_jenis as $jenis)
-                                <option value="{{ $jenis->id }}">{{ $jenis->nama_jenis }}</option>
+                                <option value="{{ $jenis->id }}" {{ (string) $jenisAktifId === (string) $jenis->id ? 'selected' : '' }}>{{ $jenis->nama_jenis }}</option>
                             @endforeach
                         </select>
                     </div>
@@ -421,7 +421,7 @@
                             <select name="jenis_ujian_id" class="form-select shadow-none" required>
                                 <option value="">-- Pilih Jenis Ujian --</option>
                                 @foreach($data_jenis as $jenis)
-                                    <option value="{{ $jenis->id }}">{{ $jenis->nama_jenis }}</option>
+                                    <option value="{{ $jenis->id }}" {{ (string) $jenisAktifId === (string) $jenis->id ? 'selected' : '' }}>{{ $jenis->nama_jenis }}</option>
                                 @endforeach
                             </select>
                         </div>
@@ -556,7 +556,7 @@
                         <select name="jenis_ujian_id" class="form-select shadow-none" required>
                             <option value="all">-- Semua Jenis Ujian --</option>
                             @foreach($data_jenis as $jenis)
-                                <option value="{{ $jenis->id }}">{{ $jenis->nama_jenis }}</option>
+                                <option value="{{ $jenis->id }}" {{ (string) request('jenis_ujian_id') === (string) $jenis->id ? 'selected' : '' }}>{{ $jenis->nama_jenis }}</option>
                             @endforeach
                         </select>
                     </div>
@@ -593,7 +593,7 @@
                         <label class="form-label small fw-bold text-dark">Jenis Ujian</label>
                         <select name="jenis_ujian_id" class="form-select shadow-none" required>
                             @foreach($data_jenis as $jenis)
-                                <option value="{{ $jenis->id }}">{{ $jenis->nama_jenis }}</option>
+                                <option value="{{ $jenis->id }}" {{ (string) $jenisAktifId === (string) $jenis->id ? 'selected' : '' }}>{{ $jenis->nama_jenis }}</option>
                             @endforeach
                         </select>
                     </div>
@@ -641,7 +641,7 @@
                         <label class="form-label small fw-bold text-dark">Jenis Ujian <span class="text-danger">*</span></label>
                         <select name="jenis_ujian_id" id="dh_jenis_ujian" class="form-select shadow-none" required onchange="muatMapelDaftarHadir()">
                             @foreach($data_jenis as $jenis)
-                                <option value="{{ $jenis->id }}">{{ $jenis->nama_jenis }}</option>
+                                <option value="{{ $jenis->id }}" {{ (string) $jenisAktifId === (string) $jenis->id ? 'selected' : '' }}>{{ $jenis->nama_jenis }}</option>
                             @endforeach
                         </select>
                     </div>
@@ -698,7 +698,7 @@
                         <label class="form-label small fw-bold text-dark">Jenis Ujian <span class="text-danger">*</span></label>
                         <select name="jenis_ujian_id" class="form-select shadow-none" required>
                             @foreach($data_jenis as $jenis)
-                                <option value="{{ $jenis->id }}">{{ $jenis->nama_jenis }}</option>
+                                <option value="{{ $jenis->id }}" {{ (string) $jenisAktifId === (string) $jenis->id ? 'selected' : '' }}>{{ $jenis->nama_jenis }}</option>
                             @endforeach
                         </select>
                     </div>
@@ -742,7 +742,7 @@
                         <label class="form-label small fw-bold text-dark">Jenis Ujian <span class="text-danger">*</span></label>
                         <select name="jenis_ujian_id" class="form-select shadow-none" required>
                             @foreach($data_jenis as $jenis)
-                                <option value="{{ $jenis->id }}">{{ $jenis->nama_jenis }}</option>
+                                <option value="{{ $jenis->id }}" {{ (string) $jenisAktifId === (string) $jenis->id ? 'selected' : '' }}>{{ $jenis->nama_jenis }}</option>
                             @endforeach
                         </select>
                     </div>
@@ -800,6 +800,31 @@
 </style>
 
 <script>
+document.addEventListener('DOMContentLoaded', function () {
+    const filterJenisTabel = document.getElementById('filter_jenis_ujian_kertas');
+    const defaultJenisId = @json((string) ($jenisAktifId ?? ''));
+
+    document.querySelectorAll('.modal').forEach(function (modalEl) {
+        modalEl.addEventListener('show.bs.modal', function () {
+            if (modalEl.id === 'modalHapusKertasMassal') return;
+
+            const jenisTerpilih = (filterJenisTabel && filterJenisTabel.value)
+                ? filterJenisTabel.value
+                : defaultJenisId;
+
+            if (!jenisTerpilih) return;
+
+            const selectJenisModal = modalEl.querySelector('select[name="jenis_ujian_id"]');
+            if (selectJenisModal && selectJenisModal.value !== jenisTerpilih) {
+                selectJenisModal.value = jenisTerpilih;
+                if (selectJenisModal.id === 'dh_jenis_ujian') {
+                    muatMapelDaftarHadir();
+                }
+            }
+        });
+    });
+});
+
 function muatSiswaUntukCetak(kelasId) {
     const selectSiswa = document.getElementById('pilihSiswaCetakKartu');
     selectSiswa.innerHTML = '<option value="">Memuat daftar siswa...</option>';

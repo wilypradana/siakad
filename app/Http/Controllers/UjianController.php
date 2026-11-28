@@ -89,13 +89,22 @@ class UjianController extends Controller
         }
 
         $jadwal_kertas = $queryKertas->paginate(30)->withQueryString();
-        $data_jenis    = \App\Models\JenisUjian::orderBy('id', 'asc')->get();
+        $data_jenis    = \App\Models\JenisUjian::orderBy('id', 'desc')->get();
         $data_kelas    = \App\Models\Kelas::orderBy('nama_kelas', 'asc')->get();
+
+        // Prioritas pilihan aktif modal cetak:
+        // 1) Jenis ujian yang sedang difilter di tabel
+        // 2) Jenis ujian terbaru yang sudah memiliki jadwal kertas
+        // 3) Master jenis ujian terbaru
+        $jenisAktifId = $request->filled('jenis_ujian_id')
+            ? $request->jenis_ujian_id
+            : (\App\Models\JadwalUjianKertas::latest('id')->value('jenis_ujian_id') ?? ($data_jenis->first()->id ?? ''));
 
         return view('admin.ujian.kertas', compact(
             'jadwal_kertas',
             'data_jenis',
-            'data_kelas'
+            'data_kelas',
+            'jenisAktifId'
         ));
     }
 
