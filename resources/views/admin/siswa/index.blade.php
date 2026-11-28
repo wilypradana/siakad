@@ -106,7 +106,7 @@
                     <tr>
                         <td><input type="checkbox" class="check-item form-check-input" value="{{ $siswa->id }}"></td>
                         <td class="fw-bold">{{ $siswa->nis }}</td>
-                        <td class="text-uppercase">{{ $siswa->nama }}</td>
+                        <td class="text">{{ $siswa->nama }}</td>
                         <td><span class="badge bg-primary px-3 py-2">{{ $siswa->kelas->nama_kelas ?? 'N/A' }}</span></td>
                         <td>
                             @if($siswa->status_bayar == 1)
@@ -172,7 +172,7 @@
 
                                         <div class="mb-3 text-dark">
                                             <label class="fw-bold mb-1">Nama Lengkap</label>
-                                            <input type="text" name="nama" class="form-control text-uppercase" value="{{ $siswa->nama }}" required>
+                                            <input type="text" name="nama" class="form-control" value="{{ $siswa->nama }}" required>
                                         </div>
 
                                         <div class="mb-3 text-dark">
@@ -257,7 +257,7 @@
 
                     <div class="mb-3 text-dark">
                         <label class="fw-bold mb-1">Nama Lengkap <span class="text-danger">*</span></label>
-                        <input type="text" name="nama" class="form-control text-uppercase" required placeholder="Sesuai Akta Kelahiran">
+                        <input type="text" name="nama" class="form-control" required placeholder="Sesuai Akta Kelahiran">
                     </div>
 
                     <div class="mb-3 text-dark">

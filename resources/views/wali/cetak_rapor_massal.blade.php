@@ -95,16 +95,34 @@
             $is_sts_rapor = strpos($nama_jenis_lower, 'tengah semester') !== false || strpos($nama_jenis_lower, 'sts') !== false;
             $is_sas_rapor = strpos($nama_jenis_lower, 'akhir semester') !== false || strpos($nama_jenis_lower, 'sas') !== false;
             $is_sat_rapor = strpos($nama_jenis_lower, 'akhir tahun') !== false || strpos($nama_jenis_lower, 'sat') !== false;
+
+            // PENENTU LOGO OTOMATIS BERDASARKAN JENJANG
+            $logo_sekolah = $is_sma ? asset('images/logo-sma.png') : asset('images/logo-smk.png');
         @endphp
 
         <!-- Kontainer pemisah halaman -->
         <div class="lembar-rapor">
-            <div class="text-center mb-4">
-                <h5 class="fw-bold mb-1">LAPORAN HASIL BELAJAR SISWA (RAPOR)</h5>
-                <h6 class="fw-bold mb-1 text-uppercase">{{ $jenis_ujian->nama_jenis ?? 'UJIAN' }}</h6>
-                <h6 class="fw-bold text-uppercase">{{ $nama_instansi }} MULIA BUANA</h6>
-                <hr class="border-2 border-dark opacity-100 my-2">
+            <div class="mb-3">
+            <div class="d-flex align-items-center justify-content-between px-2">
+                <!-- Logo Kiri: Dinas Pendidikan -->
+                <div style="width: 72px; text-align: left;">
+                    <img src="{{ asset('images/logo-dinas.png') }}" alt="Logo Dinas Pendidikan" style="width: 65px; height: 65px; object-fit: contain;">
+                </div>
+
+                <!-- Judul Tengah -->
+                <div class="text-center flex-grow-1 px-2">
+                    <h5 class="fw-bold mb-1">LAPORAN HASIL BELAJAR SISWA (RAPOR)</h5>
+                    <h6 class="fw-bold mb-1 text-uppercase">{{ $jenis_ujian->nama_jenis ?? 'UJIAN' }}</h6>
+                    <h6 class="fw-bold text-uppercase mb-0">{{ $nama_instansi }} MULIA BUANA</h6>
+                </div>
+
+                <!-- Logo Kanan: Sekolah (Otomatis SMA atau SMK) -->
+                <div style="width: 72px; text-align: right;">
+                    <img src="{{ $logo_sekolah }}" alt="Logo {{ $nama_sekolah_singkat }}" style="width: 80px; height: 80px; object-fit: contain;">
+                </div>
             </div>
+            <hr class="border-2 border-dark opacity-100 my-2">
+        </div>
 
             <div class="row small mb-4">
                 <div class="col-6">

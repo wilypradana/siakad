@@ -379,4 +379,30 @@ class SiswaController extends Controller
 
         return back()->with('success', $jumlah_terupdate . ' password siswa berhasil disinkronkan menjadi NIS masing-masing!');
     }
+
+    public function cetakKartuDenganJadwal(Request $request)
+    {
+        $kelasId = $request->kelas_id;
+        $jenisUjianId = $request->jenis_ujian_id;
+
+        $jenisUjian = \App\Models\JenisUjian::findOrFail($jenisUjianId);
+        
+        $querySiswa = \App\Models\Siswa::with('kelas')
+        ->where('kelas_id', $request->kelas_id)
+        ->orderBy('nama', 'asc');
+
+        if ($request->filled('siswa_id')) {
+            $querySiswa->where('id', $request->siswa_id);
+        }
+
+        $data_siswa = $querySiswa->get();
+
+        $jadwalPerKelas = \App\Models\JadwalUjianKertas::where('jenis_ujian_id', $jenisUjianId)
+            ->orderBy('tanggal', 'asc')
+            ->orderBy('jam_mulai', 'asc')
+            ->get()
+            ->groupBy('kelas_id');
+
+        return view('admin.siswa.cetak_kartu_jadwal', compact('data_siswa', 'jenisUjian', 'jadwalPerKelas'));
+    }
 }

@@ -87,6 +87,35 @@ Route::middleware(['auth', 'role:admin'])->prefix('admin')->group(function () {
     Route::put('/ujian/jenis/{id}', [UjianController::class, 'updateJenis'])->name('ujian.jenis.update');
     Route::delete('/ujian/jenis/{id}', [UjianController::class, 'destroyJenis'])->name('ujian.jenis.destroy');
     
+
+    // Import & Template Jadwal Ujian Excel + Cetak Kartu Massal dengan Jadwal
+    Route::get('/ujian/template-jadwal', [UjianController::class, 'downloadTemplateJadwal'])->name('admin.ujian.template_jadwal');
+    Route::post('/ujian/import-jadwal', [UjianController::class, 'importJadwal'])->name('admin.ujian.import_jadwal');
+    Route::get('/siswa/cetak-kartu-jadwal', [SiswaController::class, 'cetakKartuDenganJadwal'])->name('admin.siswa.cetak_kartu_jadwal');
+
+    // Kelola Jadwal Ujian Kertas (Offline)
+    Route::post('/ujian/jadwal-kertas', [UjianController::class, 'storeJadwalKertas'])->name('admin.ujian.store_jadwal_kertas');
+    Route::put('/ujian/jadwal-kertas/{id}', [UjianController::class, 'updateJadwalKertas'])->name('admin.ujian.update_jadwal_kertas');
+    Route::delete('/ujian/jadwal-kertas/{id}', [UjianController::class, 'destroyJadwalKertas'])->name('admin.ujian.destroy_jadwal_kertas');
+    Route::post('/ujian/jadwal-kertas/hapus-kelas', [UjianController::class, 'hapusJadwalKertasPerKelas'])->name('admin.ujian.hapus_jadwal_kertas_kelas');
+    
+
+    // Ambil daftar siswa berdasarkan kelas (untuk dropdown cetak 1 siswa)
+    Route::get('/ujian/siswa-by-kelas/{kelas_id}', [UjianController::class, 'getSiswaByKelas'])->name('admin.ujian.siswa_by_kelas');
+
+    // Cetak Daftar Hadir Peserta Ujian
+    Route::get('/ujian/cetak-daftar-hadir', [UjianController::class, 'cetakDaftarHadir'])->name('admin.ujian.cetak_daftar_hadir');
+    // Ambil daftar jadwal kertas berdasarkan kelas (untuk dropdown pilih mapel otomatis)
+    Route::get('/ujian/jadwal-kertas-by-kelas/{kelas_id}', [UjianController::class, 'getJadwalKertasByKelas'])->name('admin.ujian.jadwal_kertas_by_kelas');
+
+    // Cetak Rekap Jadwal Matriks untuk Panitia & Pengawas
+    Route::get('/ujian/cetak-jadwal-panitia', [UjianController::class, 'cetakJadwalPanitia'])->name('admin.ujian.cetak_jadwal_panitia');
+
+    // Cetak Cover / Label Pintu Ruang Ujian
+    Route::get('/ujian/cetak-label-ruang', [UjianController::class, 'cetakLabelRuang'])->name('admin.ujian.cetak_label_ruang');
+
+    // Cetak Tata Tertib Ujian
+    Route::get('/ujian/cetak-tata-tertib', [UjianController::class, 'cetakTataTertib'])->name('admin.ujian.cetak_tata_tertib');
 });
 
 Route::middleware(['auth', 'role:admin,guru'])->group(function () {
