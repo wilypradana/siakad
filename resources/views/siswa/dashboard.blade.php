@@ -3,130 +3,193 @@
 @section('title', 'Portal Siswa')
 
 @section('content')
-@php 
-    // Mengambil data siswa yang terhubung dengan akun login secara dinamis
-    $siswa = \App\Models\Siswa::where('user_id', auth()->user()->id)->first(); 
+@php
+    use Carbon\Carbon;
+    Carbon::setLocale('id');
+
+    // ===== DATA SISWA (akun yang sedang login) =====
+    $siswa = \App\Models\Siswa::with('kelas')->where('user_id', auth()->id())->first();
+    $lunas = $siswa && (int) $siswa->status_bayar === 1;
+
+    // ===== KUERI SEKALI SAJA (menggantikan kueri per-baris di dalam loop) =====
+    $ujianSelesaiIds = $siswa
+        ? \App\Models\HasilUjian::where('siswa_id', $siswa->id)->pluck('ujian_id')->all()
+        : [];
+
+    $absensiPerMapel = $siswa
+        ? \App\Models\AbsensiSiswa::where('siswa_id', $siswa->id)->get()->groupBy('mapel_id')
+        : collect();
+
+    $ujianPerMapel = $siswa
+        ? \App\Models\Ujian::where('kelas_id', $siswa->kelas_id)->get()->groupBy('mapel_id')
+        : collect();
+
+    $sekarang = now();
+    $daftarUjian = collect($ujian_aktif ?? []);
+    $daftarMapel = collect($mapel_kelas ?? []);
+
+    // ===== REKAP KEHADIRAN PER MAPEL =====
+    $rekapHadir = $daftarMapel->map(function ($mapel) use ($absensiPerMapel) {
+        $hitung = ['H' => 0, 'S' => 0, 'I' => 0, 'A' => 0];
+        foreach ($absensiPerMapel->get($mapel->id, collect()) as $a) {
+            // Mendukung 'Hadir'/'hadir'/'H', 'Sakit'/'S', 'Izin'/'I', 'Alfa'/'Alpha'/'A'
+            $kode = strtoupper(substr(trim((string) $a->status), 0, 1));
+            if (isset($hitung[$kode])) $hitung[$kode]++;
+        }
+        $total = array_sum($hitung);
+        $persen = $total > 0 ? round(($hitung['H'] / $total) * 100) : null;
+
+        return (object) [
+            'nama'   => $mapel->nama_mapel,
+            'hadir'  => $hitung['H'], 'sakit' => $hitung['S'],
+            'izin'   => $hitung['I'], 'alfa'  => $hitung['A'],
+            'total'  => $total,
+            'persen' => $persen,
+            'warna'  => $persen === null ? 'secondary' : ($persen >= 90 ? 'success' : ($persen >= 75 ? 'warning' : 'danger')),
+        ];
+    });
+
+    // ===== REKAP STATUS UJIAN PER MAPEL =====
+    $rekapUjian = $daftarMapel->map(function ($mapel) use ($ujianPerMapel, $ujianSelesaiIds, $sekarang) {
+        $u = optional($ujianPerMapel->get($mapel->id))->first();
+        $status = 'Belum Ada Jadwal Ujian'; $warna = 'secondary'; $ikon = 'fa-minus-circle';
+
+        if ($u) {
+            if (in_array($u->id, $ujianSelesaiIds)) {
+                $status = 'Sudah Ujian (Selesai)'; $warna = 'success'; $ikon = 'fa-check-circle';
+            } else {
+                $mulai = Carbon::parse($u->waktu_mulai);
+                $selesai = Carbon::parse($u->waktu_selesai);
+                if ($sekarang->between($mulai, $selesai)) {
+                    $status = 'Belum Ujian (Sedang Berlangsung)'; $warna = 'primary'; $ikon = 'fa-play-circle';
+                } elseif ($sekarang->lt($mulai)) {
+                    $status = 'Belum Ujian (Akan Datang)'; $warna = 'warning'; $ikon = 'fa-clock';
+                } else {
+                    $status = 'Belum Ujian (Waktu Telah Lewat)'; $warna = 'danger'; $ikon = 'fa-exclamation-circle';
+                }
+            }
+        }
+        return (object) ['nama' => $mapel->nama_mapel, 'status' => $status, 'warna' => $warna, 'ikon' => $ikon];
+    });
+
+    // ===== RINGKASAN =====
+    $totalUjian   = $daftarUjian->count();
+    $totalSelesai = $daftarUjian->filter(fn($u) => in_array($u->id, $ujianSelesaiIds))->count();
+    $adaData      = $rekapHadir->whereNotNull('persen');
+    $rataHadir    = $adaData->count() ? round($adaData->avg('persen')) : null;
 @endphp
 
-<div class="row mb-4">
-    <div class="col-12">
-        <div class="card bg-primary text-white shadow border-0" style="border-radius: 15px; background: linear-gradient(135deg, #0d6efd, #0dcaf0);">
-            <div class="card-body d-flex align-items-center p-4">
-                <div class="rounded-circle bg-white text-primary d-flex justify-content-center align-items-center me-4 shadow" style="width: 80px; height: 80px;">
-                    <i class="fas fa-user-graduate fa-3x"></i>
+{{-- ================= HERO PROFIL ================= --}}
+<div class="pd-hero mb-4">
+    <div class="d-flex align-items-center flex-wrap gap-3">
+        <div class="pd-avatar"><i class="fas fa-user-graduate"></i></div>
+        <div class="flex-grow-1">
+            @if($siswa)
+                <div class="pd-hello">Halo, {{ $siswa->nama }}! 👋</div>
+                <div class="d-flex flex-wrap gap-2 mt-2">
+                    <span class="pd-chip"><i class="fas fa-id-card me-1"></i> NIS: {{ $siswa->nis }}</span>
+                    <span class="pd-chip"><i class="fas fa-door-open me-1"></i> Kelas: {{ $siswa->kelas->nama_kelas ?? 'N/A' }}</span>
+                    <span class="pd-chip {{ $lunas ? 'pd-chip-ok' : 'pd-chip-warn' }}">
+                        <i class="fas {{ $lunas ? 'fa-check-circle' : 'fa-exclamation-circle' }} me-1"></i>
+                        Administrasi {{ $lunas ? 'Lunas' : 'Belum Lunas' }}
+                    </span>
                 </div>
-                <div>
-                    @if($siswa)
-                        <h5 class="mb-1 fw-bold">Halo, {{ $siswa->nama }}! 👋</h5>
-                        <p class="mb-0 fs-6">
-                            <i class="fas fa-id-card me-1"></i> NIS: {{ $siswa->nis }} | 
-                            <i class="fas fa-door-open ms-2 me-1"></i> Kelas: <span class="badge bg-light text-primary">{{ $siswa->kelas->nama_kelas ?? 'N/A' }}</span>
-                        </p>
-                    @else
-                        <h5 class="mb-1 fw-bold">Halo, {{ auth()->user()->name }}! 👋</h5>
-                        <span class="badge bg-danger">⚠️ Akun Belum Terhubung ke Profil Siswa (User ID: {{ auth()->user()->id }})</span>
-                    @endif
-                </div>
-            </div>
+            @else
+                <div class="pd-hello">Halo, {{ auth()->user()->name }}! 👋</div>
+                <span class="badge bg-danger mt-2">⚠️ Akun belum terhubung ke profil siswa (User ID: {{ auth()->id() }})</span>
+            @endif
+        </div>
+        <div class="text-end d-none d-md-block text-white-50 small">
+            <div>{{ $sekarang->isoFormat('dddd, D MMMM YYYY') }}</div>
+            <div class="fw-bold text-white fs-5">{{ $sekarang->format('H:i') }} WIB</div>
         </div>
     </div>
 </div>
 
-{{-- NOTIFIKASI ERROR/SUCCESS DARI CONTROLLER --}}
+{{-- ================= NOTIFIKASI ================= --}}
 @if(session('error'))
-    <div class="alert alert-danger alert-dismissible fade show shadow-sm border-0 mb-4" style="border-radius: 10px;">
+    <div class="alert alert-danger alert-dismissible fade show shadow-sm border-0 mb-4 pd-round">
         <i class="fas fa-exclamation-triangle me-2"></i> {{ session('error') }}
         <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
     </div>
 @endif
 @if(session('success'))
-    <div class="alert alert-success alert-dismissible fade show shadow-sm border-0 mb-4" style="border-radius: 10px;">
+    <div class="alert alert-success alert-dismissible fade show shadow-sm border-0 mb-4 pd-round">
         <i class="fas fa-check-circle me-2"></i> {{ session('success') }}
         <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
     </div>
 @endif
 
-{{-- GATEKEEPER ADMINISTRASI - INFO KARTU DI TU --}}
 @if($siswa)
-    <div class="row mb-4">
-        <div class="col-12">
-            @if($siswa->status_bayar == 1)
-                <div class="alert alert-success shadow-sm border-0 py-3" style="border-radius: 10px;">
-                    <div class="d-flex align-items-center flex-wrap gap-3">
-                        <i class="fas fa-check-circle fa-2x text-success me-2"></i>
-                        <div>
-                            <h5 class="fw-bold mb-1 text-success">Cek Administrasi Anda</h5>
-                            <p class="mb-0 normal text-dark">
-                                Jika sudah Lunas, Silahkan mengambil 
-                                <br><b>Kartu Peserta Ujian yang berisi Kode Akses Ujian</b> di bagian Administrasi, Terimakasih.
-                            </p>
-                        </div>
-                    </div>
-                </div>
-            @else
-                <div class="alert alert-warning shadow-sm border-0 py-3" style="border-radius: 10px;">
-                    <div class="d-flex align-items-center">
-                        <i class="fas id-card fa-2x text-warning me-3"></i>
-                        <div>
-                            <h5 class="fw-bold mb-1 text-dark">Informasi Pengambilan Kartu Ujian</h5>
-                            <p class="mb-0 small text-dark">
-                                Silakan mengambil Kartu Peserta Ujian dan menyelesaikan administrasi ujian Anda di bagian <b>Tata Usaha (TU)</b>. <br>
-                                <i>Abaikan pesan ini apabila Anda sudah melunasi dan mengambil kartunya.</i>
-                            </p>
-                        </div>
-                    </div>
-                </div>
-            @endif
+
+{{-- ================= RINGKASAN ================= --}}
+<div class="row g-3 mb-4">
+    <div class="col-6 col-lg-3">
+        <div class="pd-stat">
+            <div class="pd-stat-ico bg-primary-subtle text-primary"><i class="fas fa-edit"></i></div>
+            <div><div class="pd-stat-num">{{ $totalUjian }}</div><div class="pd-stat-lbl">Ujian Terjadwal</div></div>
         </div>
     </div>
-@endif
+    <div class="col-6 col-lg-3">
+        <div class="pd-stat">
+            <div class="pd-stat-ico bg-success-subtle text-success"><i class="fas fa-check-double"></i></div>
+            <div><div class="pd-stat-num">{{ $totalSelesai }}</div><div class="pd-stat-lbl">Ujian Selesai</div></div>
+        </div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="pd-stat">
+            <div class="pd-stat-ico bg-warning-subtle text-warning"><i class="fas fa-hourglass-half"></i></div>
+            <div><div class="pd-stat-num">{{ max($totalUjian - $totalSelesai, 0) }}</div><div class="pd-stat-lbl">Belum Dikerjakan</div></div>
+        </div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="pd-stat">
+            <div class="pd-stat-ico bg-info-subtle text-info"><i class="fas fa-user-check"></i></div>
+            <div><div class="pd-stat-num">{{ $rataHadir !== null ? $rataHadir . '%' : '-' }}</div><div class="pd-stat-lbl">Rata-rata Kehadiran</div></div>
+        </div>
+    </div>
+</div>
 
-<div class="row">
-    {{-- BAGIAN UJIAN --}}
-    <div class="col-md-6">
-        <div class="card shadow-sm border-0 mb-4" style="border-radius: 15px;">
-            <div class="card-header bg-white border-0 pt-4 pb-0">
-                <h5 class="fw-bold text-dark"><i class="fas fa-edit text-primary me-2"></i>Jadwal Ujian</h5>
-            </div>
-            <div class="card-body">
-                @forelse($ujian_aktif as $ujian)
+{{-- ================= JADWAL UJIAN + INFO KARTU ================= --}}
+<div class="row g-4 mb-4">
+
+    <div class="col-lg-7">
+        <div class="pd-card h-100">
+            <div class="pd-card-head"><i class="fas fa-edit text-primary me-2"></i>Jadwal Ujian</div>
+            <div class="p-3 p-md-4">
+                @forelse($daftarUjian as $ujian)
                     @php
-                        $mulai = \Carbon\Carbon::parse($ujian->waktu_mulai);
-                        $selesai = \Carbon\Carbon::parse($ujian->waktu_selesai);
-                        $is_berjalan = now()->between($mulai, $selesai);
-                        $lunas = $siswa && $siswa->status_bayar == 1;
-
-                        // CEK STATUS: Pastikan hanya pakai tabel HasilUjian untuk CBT & GForm
-                        $sudah_mengerjakan = \App\Models\HasilUjian::where('ujian_id', $ujian->id)
-                            ->where('siswa_id', $siswa->id)
-                            ->exists();
+                        $mulai   = Carbon::parse($ujian->waktu_mulai);
+                        $selesai = Carbon::parse($ujian->waktu_selesai);
+                        $berjalan = $sekarang->between($mulai, $selesai);
+                        $sudah    = in_array($ujian->id, $ujianSelesaiIds);
                     @endphp
 
-                    <div class="card border-0 shadow-sm mb-3 {{ $is_berjalan ? 'bg-light border-start border-success border-4' : 'border-start border-secondary border-4' }}">
-                        <div class="card-body d-flex justify-content-between align-items-center">
-                            <div>
-                                <h5 class="fw-bold">{{ $ujian->mapel->nama_mapel ?? 'Mapel Tidak Diketahui' }} {{ $ujian->judul_ujian != '-' ? '- ' . $ujian->judul_ujian : '' }}</h5>
-                                <p class="mb-0 text-muted small">
-                                    <i class="fas fa-calendar-alt text-info me-1"></i> {{ $mulai->isoFormat('dddd, D MMMM YYYY') }}
-                                    <span class="ms-2">
-                                        <i class="fas fa-clock text-warning me-1"></i> {{ $mulai->format('H:i') }} - {{ $selesai->format('H:i') }} WIB
-                                    </span>
-                                </p>
+                    <div class="pd-ujian {{ $berjalan ? 'is-live' : '' }}">
+                        <div class="flex-grow-1">
+                            <div class="d-flex align-items-center flex-wrap gap-2">
+                                <span class="fw-bold">{{ $ujian->mapel->nama_mapel ?? 'Mapel Tidak Diketahui' }}{{ $ujian->judul_ujian != '-' ? ' - ' . $ujian->judul_ujian : '' }}</span>
+                                @if($berjalan && !$sudah)<span class="badge bg-success">Sedang Berlangsung</span>@endif
                             </div>
-                            
-                            {{-- LOGIKA TOMBOL DINAMIS --}}
-                            @if($sudah_mengerjakan)
-                                <button class="btn btn-success btn-sm rounded-pill px-4 shadow-sm" disabled>
+                            <div class="text-muted small mt-1">
+                                <i class="fas fa-calendar-alt text-info me-1"></i>{{ $mulai->isoFormat('dddd, D MMMM YYYY') }}
+                                <span class="ms-2"><i class="fas fa-clock text-warning me-1"></i>{{ $mulai->format('H:i') }} - {{ $selesai->format('H:i') }} WIB</span>
+                            </div>
+                        </div>
+
+                        {{-- TOMBOL DINAMIS --}}
+                        <div class="ms-md-3 mt-2 mt-md-0">
+                            @if($sudah)
+                                <button class="btn btn-success btn-sm rounded-pill px-4" disabled>
                                     <i class="fas fa-check-double me-1"></i> Selesai
                                 </button>
-                            @elseif($is_berjalan && $lunas)
-                                <!-- CEK APAKAH GURU SUDAH KLIK MULAI -->
+                            @elseif($berjalan && $lunas)
                                 @if($ujian->is_active)
                                     <a href="{{ route('siswa.ujian.kerjakan', $ujian->id) }}" class="btn btn-primary btn-sm rounded-pill px-4 shadow-sm pulse-button">
                                         Kerjakan <i class="fas fa-chevron-right ms-1"></i>
                                     </a>
                                 @else
-                                    <button class="btn btn-warning btn-sm rounded-pill px-4 shadow-sm text-dark fw-bold" disabled>
+                                    <button class="btn btn-warning btn-sm rounded-pill px-4 text-dark fw-bold" disabled>
                                         <i class="fas fa-hourglass-half me-1"></i> Menunggu Guru
                                     </button>
                                 @endif
@@ -138,186 +201,184 @@
                         </div>
                     </div>
                 @empty
-                    <p class="text-center text-muted">Tidak ada ujian aktif.</p>
+                    <div class="text-center text-muted py-4">
+                        <i class="fas fa-calendar-check fa-2x mb-2 d-block opacity-50"></i>
+                        Tidak ada ujian aktif.
+                    </div>
                 @endforelse
             </div>
         </div>
     </div>
 
-    
-{{-- TABEL REKAPITULASI KEHADIRAN HARIAN --}}
-<div class="row">
-    <div class="col-12">
-        <div class="card shadow-sm border-0 mb-4" style="border-radius: 15px;">
-            <div class="card-header bg-white border-0 pt-4 d-flex justify-content-between align-items-center">
-                <h5 class="fw-bold text-dark mb-0">
-                    <i class="fas fa-user-check text-success me-2"></i> Rekap Kehadiran per Mata Pelajaran
-                </h5>
-            </div>
-            <div class="card-body">
-                <div class="table-responsive">
-                    <table class="table table-hover align-middle mb-0">
-                        <thead class="table-light">
-                            <tr>
-                                <th width="5%" class="text-center py-3">NO</th>
-                                <th class="py-3">MATA PELAJARAN</th>
-                                <th width="10%" class="text-center py-3">HADIR</th>
-                                <th width="10%" class="text-center py-3">SAKIT</th>
-                                <th width="10%" class="text-center py-3">IZIN</th>
-                                <th width="10%" class="text-center py-3">ALFA</th>
-                                <th width="15%" class="text-center py-3">PERSENTASE</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @forelse($mapel_kelas as $index => $mapel)
-                                @php
-                                    // Ambil data absensi harian dari database (sesuaikan kolom mapel_id jika di database Anda bernama jadwal_id atau pembelajaran_id)
-                                    $absen_mapel = \App\Models\AbsensiSiswa::where('siswa_id', $siswa->id)
-                                                        ->where('mapel_id', $mapel->id)
-                                                        ->get();
-                                                        
-                                    // Hitung jumlah masing-masing status (mendukung huruf kapital, huruf kecil, atau inisial H/S/I/A)
-                                    $hadir = $absen_mapel->whereIn('status', ['Hadir', 'hadir', 'H', 'h'])->count();
-                                    $sakit = $absen_mapel->whereIn('status', ['Sakit', 'sakit', 'S', 's'])->count();
-                                    $izin  = $absen_mapel->whereIn('status', ['Izin', 'izin', 'I', 'i'])->count();
-                                    $alfa  = $absen_mapel->whereIn('status', ['Alfa', 'alfa', 'A', 'a', 'Alpha'])->count();
-                                    
-                                    $total_pertemuan = $hadir + $sakit + $izin + $alfa;
-                                    
-                                    // Hitung Persentase Kehadiran
-                                    $persentase = $total_pertemuan > 0 ? round(($hadir / $total_pertemuan) * 100) : 0;
-                                    
-                                    // Warna Bar Persentase
-                                    $bar_color = 'bg-success';
-                                    if($persentase < 75) $bar_color = 'bg-danger';
-                                    elseif($persentase < 90) $bar_color = 'bg-warning';
-                                @endphp
-                                
-                                <tr>
-                                    <td class="text-center">{{ $index + 1 }}</td>
-                                    <td class="fw-bold text-dark">{{ ($mapel->nama_mapel) }}</td>
-                                    <td class="text-center">
-                                        <span class="badge bg-success bg-opacity-10 text-success border border-success rounded-pill px-3 py-1 shadow-sm">{{ $hadir }}</span>
-                                    </td>
-                                    <td class="text-center">
-                                        <span class="badge bg-info bg-opacity-10 text-info border border-info rounded-pill px-3 py-1 shadow-sm">{{ $sakit }}</span>
-                                    </td>
-                                    <td class="text-center">
-                                        <span class="badge bg-warning bg-opacity-10 text-warning border border-warning rounded-pill px-3 py-1 shadow-sm">{{ $izin }}</span>
-                                    </td>
-                                    <td class="text-center">
-                                        <span class="badge bg-danger bg-opacity-10 text-danger border border-danger rounded-pill px-3 py-1 shadow-sm">{{ $alfa }}</span>
-                                    </td>
-                                    <td class="text-center">
-                                        @if($total_pertemuan > 0)
-                                            <div class="progress shadow-sm mb-1" style="height: 8px; border-radius: 10px;">
-                                                <div class="progress-bar {{ $bar_color }}" role="progressbar" style="width: {{ $persentase }}%;" aria-valuenow="{{ $persentase }}" aria-valuemin="0" aria-valuemax="100"></div>
-                                            </div>
-                                            <small class="fw-bold {{ $bar_color == 'bg-success' ? 'text-success' : ($bar_color == 'bg-danger' ? 'text-danger' : 'text-warning') }}">{{ $persentase }}%</small>
-                                        @else
-                                            <span class="badge bg-light text-muted border px-2 py-1" style="font-size: 0.75rem;">Belum ada data</span>
-                                        @endif
-                                    </td>
-                                </tr>
-                            @empty
-                                <tr>
-                                    <td colspan="7" class="text-center py-4 text-muted">Data mata pelajaran kelas tidak ditemukan.</td>
-                                </tr>
-                            @endforelse
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        </div>
-    </div>
-</div>
-{{-- TABEL REKAPITULASI STATUS UJIAN --}}
-<div class="row">
-    <div class="col-12">
-        <div class="card shadow-sm border-0 mb-4" style="border-radius: 15px;">
-            <div class="card-header bg-white border-0 pt-4 d-flex justify-content-between align-items-center">
-                <h5 class="fw-bold text-dark mb-0">
-                    <i class="fas fa-tasks text-primary me-2"></i> Rekapitulasi Status Ujian Mata Pelajaran
-                </h5>
-            </div>
-            <div class="card-body">
-                <div class="table-responsive">
-                    <table class="table table-hover align-middle">
-                        <thead class="table-light">
-                            <tr>
-                                <th width="5%" class="text-center">NO</th>
-                                <th>MATA PELAJARAN</th>
-                                <th class="text-center">STATUS UJIAN</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @forelse($mapel_kelas as $index => $mapel)
-                                @php
-                                    // Kueri langsung ke Database untuk menghindari error Undefined Variable
-                                    $ujianMapel = \App\Models\Ujian::where('mapel_id', $mapel->id)
-                                                    ->where('kelas_id', $siswa->kelas_id)
-                                                    ->first();
-                                    
-                                    $status_keterangan = 'Belum Ada Jadwal Ujian';
-                                    $badge_class = 'bg-secondary text-white';
+    <div class="col-lg-5">
+        <div class="pd-card h-100 d-flex flex-column">
+            <div class="pd-card-head"><i class="fas fa-id-card text-primary me-2"></i>Kartu Peserta Ujian</div>
+            <div class="p-3 p-md-4 d-flex flex-column justify-content-between flex-grow-1">
+                @if($lunas)
+                    <div>
+                        <div class="d-flex align-items-start mb-3">
+                            <i class="fas fa-check-circle fa-lg text-success me-3 mt-1"></i>
+                            <div class="small">
+                                <div class="fw-bold text-success mb-1">Administrasi Anda sudah lunas</div>
+                                Anda dapat mencetak <b>Kartu Peserta Ujian</b> secara mandiri melalui tombol di bawah ini atau mengambil versi cetak di bagian Administrasi.
+                            </div>
+                        </div>
 
-                                    if ($ujianMapel) {
-                                        // Pengecekan aman di tabel HasilUjian
-                                        $sudah_dikerjakan = \App\Models\HasilUjian::where('ujian_id', $ujianMapel->id)
-                                                                ->where('siswa_id', $siswa->id)
-                                                                ->exists();
-                                        
-                                        if ($sudah_dikerjakan) {
-                                            $status_keterangan = 'Sudah Ujian (Selesai)';
-                                            $badge_class = 'bg-success text-white';
-                                        } else {
-                                            $waktu_sekarang = now();
-                                            $mulai = \Carbon\Carbon::parse($ujianMapel->waktu_mulai);
-                                            $selesai = \Carbon\Carbon::parse($ujianMapel->waktu_selesai);
+                        <div class="p-3 rounded-3 bg-light border small mb-3">
+                            <div class="d-flex justify-content-between mb-1">
+                                <span class="text-muted">Nama Peserta</span>
+                                <span class="fw-bold text-dark">{{ $siswa->nama }}</span>
+                            </div>
+                            <div class="d-flex justify-content-between mb-1">
+                                <span class="text-muted">NIS</span>
+                                <span class="fw-semibold text-dark">{{ $siswa->nis }}</span>
+                            </div>
+                            <div class="d-flex justify-content-between">
+                                <span class="text-muted">Kelas</span>
+                                <span class="fw-semibold text-dark">{{ $siswa->kelas->nama_kelas ?? '-' }}</span>
+                            </div>
+                        </div>
+                    </div>
 
-                                            if ($waktu_sekarang->between($mulai, $selesai)) {
-                                                $status_keterangan = 'Belum Ujian (Ujian Sedang Berlangsung)';
-                                                $badge_class = 'bg-primary text-white';
-                                            } elseif ($waktu_sekarang->lt($mulai)) {
-                                                $status_keterangan = 'Belum Ujian (Akan Datang)';
-                                                $badge_class = 'bg-warning text-dark';
-                                            } else {
-                                                $status_keterangan = 'Belum Ujian (Waktu Telah Lewat)';
-                                                $badge_class = 'bg-danger text-white';
-                                            }
-                                        }
-                                    }
-                                @endphp
-                                
-                                <tr>
-                                    <td class="text-center">{{ $index + 1 }}</td>
-                                    <td class="fw-bold">{{ ($mapel->nama_mapel) }}</td>
-                                    <td class="text-center">
-                                        <span class="badge {{ $badge_class }} px-3 py-2 shadow-sm" style="font-size: 0.80rem;">
-                                            {{ $status_keterangan }}
-                                        </span>
-                                    </td>
-                                </tr>
-                            @empty
-                                <tr>
-                                    <td colspan="3" class="text-center py-4 text-muted">Data mata pelajaran kelas tidak ditemukan.</td>
-                                </tr>
-                            @endforelse
-                        </tbody>
-                    </table>
-                </div>
+                    @if(\Illuminate\Support\Facades\Route::has('siswa.cetak_kartu'))
+                        <a href="{{ route('siswa.cetak_kartu') }}" target="_blank" class="btn btn-primary w-100 rounded-pill fw-bold shadow-sm">
+                            <i class="fas fa-print me-2"></i> Cetak Kartu Ujian Saya
+                        </a>
+                    @endif
+                @else
+                    <div>
+                        <div class="d-flex align-items-start mb-3">
+                            <i class="fas fa-exclamation-circle fa-lg text-warning me-3 mt-1"></i>
+                            <div class="small">
+                                <div class="fw-bold text-dark mb-1">Cetak Kartu Mandiri Belum Tersedia</div>
+                                Silakan selesaikan administrasi terlebih dahulu di bagian <b>Tata Usaha (TU)</b> untuk membuka akses cetak mandiri dan mengikuti ujian.
+                                <div class="fst-italic text-muted mt-2">Abaikan pesan ini apabila Anda baru saja melunasi dan sedang menunggu pembaruan status dari TU.</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <button type="button" class="btn btn-outline-secondary w-100 rounded-pill fw-bold" disabled>
+                        <i class="fas fa-lock me-2"></i> Cetak Kartu Terkunci
+                    </button>
+                @endif
             </div>
         </div>
     </div>
 </div>
 
+{{-- ================= REKAP KEHADIRAN ================= --}}
+<div class="pd-card mb-4">
+    <div class="pd-card-head"><i class="fas fa-user-check text-success me-2"></i>Rekap Kehadiran per Mata Pelajaran</div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 pd-table">
+            <thead>
+                <tr>
+                    <th width="5%" class="text-center">No</th>
+                    <th>Mata Pelajaran</th>
+                    <th width="9%" class="text-center">Hadir</th>
+                    <th width="9%" class="text-center">Sakit</th>
+                    <th width="9%" class="text-center">Izin</th>
+                    <th width="9%" class="text-center">Alfa</th>
+                    <th width="20%" class="text-center">Persentase</th>
+                </tr>
+            </thead>
+            <tbody>
+                @forelse($rekapHadir as $i => $r)
+                    <tr>
+                        <td class="text-center">{{ $i + 1 }}</td>
+                        <td class="fw-bold">{{ $r->nama }}</td>
+                        <td class="text-center"><span class="pd-pill text-success border-success">{{ $r->hadir }}</span></td>
+                        <td class="text-center"><span class="pd-pill text-info border-info">{{ $r->sakit }}</span></td>
+                        <td class="text-center"><span class="pd-pill text-warning border-warning">{{ $r->izin }}</span></td>
+                        <td class="text-center"><span class="pd-pill text-danger border-danger">{{ $r->alfa }}</span></td>
+                        <td class="text-center">
+                            @if($r->persen !== null)
+                                <div class="progress mb-1" style="height: 8px;">
+                                    <div class="progress-bar bg-{{ $r->warna }}" style="width: {{ $r->persen }}%;"></div>
+                                </div>
+                                <small class="fw-bold text-{{ $r->warna }}">{{ $r->persen }}%</small>
+                            @else
+                                <span class="badge bg-light text-muted border">Belum ada data</span>
+                            @endif
+                        </td>
+                    </tr>
+                @empty
+                    <tr><td colspan="7" class="text-center py-4 text-muted">Data mata pelajaran kelas tidak ditemukan.</td></tr>
+                @endforelse
+            </tbody>
+        </table>
+    </div>
+</div>
+
+{{-- ================= REKAP STATUS UJIAN ================= --}}
+<div class="pd-card mb-4">
+    <div class="pd-card-head"><i class="fas fa-tasks text-primary me-2"></i>Rekapitulasi Status Ujian Mata Pelajaran</div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 pd-table">
+            <thead>
+                <tr>
+                    <th width="5%" class="text-center">No</th>
+                    <th>Mata Pelajaran</th>
+                    <th class="text-center">Status Ujian</th>
+                </tr>
+            </thead>
+            <tbody>
+                @forelse($rekapUjian as $i => $r)
+                    <tr>
+                        <td class="text-center">{{ $i + 1 }}</td>
+                        <td class="fw-bold">{{ $r->nama }}</td>
+                        <td class="text-center">
+                            <span class="badge bg-{{ $r->warna }} {{ $r->warna === 'warning' ? 'text-dark' : '' }} px-3 py-2">
+                                <i class="fas {{ $r->ikon }} me-1"></i> {{ $r->status }}
+                            </span>
+                        </td>
+                    </tr>
+                @empty
+                    <tr><td colspan="3" class="text-center py-4 text-muted">Data mata pelajaran kelas tidak ditemukan.</td></tr>
+                @endforelse
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@endif
 
 <style>
+    .pd-round { border-radius: 12px; }
+
+    /* Hero */
+    .pd-hero { border-radius: 16px; padding: 24px 28px; color: #fff; background: linear-gradient(135deg, #1d4ed8, #0891b2); box-shadow: 0 6px 18px rgba(29,78,216,.25); }
+    .pd-avatar { width: 72px; height: 72px; border-radius: 50%; background: #fff; color: #1d4ed8; display: flex; align-items: center; justify-content: center; font-size: 32px; box-shadow: 0 3px 10px rgba(0,0,0,.2); flex: none; }
+    .pd-hello { font-size: 1.35rem; font-weight: 700; }
+    .pd-chip { background: rgba(255,255,255,.18); border: 1px solid rgba(255,255,255,.35); padding: 3px 12px; border-radius: 99px; font-size: .85rem; }
+    .pd-chip-ok { background: #16a34a; border-color: #16a34a; }
+    .pd-chip-warn { background: #f59e0b; border-color: #f59e0b; color: #1f2937; }
+
+    /* Statistik */
+    .pd-stat { display: flex; align-items: center; gap: 14px; background: #fff; border-radius: 14px; padding: 16px 18px; box-shadow: 0 1px 6px rgba(0,0,0,.07); height: 100%; }
+    .pd-stat-ico { width: 46px; height: 46px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 20px; flex: none; }
+    .pd-stat-num { font-size: 1.5rem; font-weight: 800; line-height: 1.1; }
+    .pd-stat-lbl { font-size: .78rem; color: #6b7280; }
+
+    /* Kartu konten */
+    .pd-card { background: #fff; border-radius: 15px; box-shadow: 0 1px 6px rgba(0,0,0,.07); overflow: hidden; }
+    .pd-card-head { padding: 16px 22px; font-weight: 700; font-size: 1.05rem; border-bottom: 1px solid #eef2f7; }
+
+    /* Item ujian */
+    .pd-ujian { display: flex; flex-direction: column; border: 1px solid #e5e7eb; border-left: 4px solid #9ca3af; border-radius: 10px; padding: 12px 16px; margin-bottom: 12px; background: #fff; }
+    .pd-ujian:last-child { margin-bottom: 0; }
+    .pd-ujian.is-live { border-left-color: #16a34a; background: #f0fdf4; }
+    @media (min-width: 768px) { .pd-ujian { flex-direction: row; align-items: center; } }
+
+    /* Tabel */
+    .pd-table thead th { background: #f8fafc; font-size: .78rem; letter-spacing: .5px; text-transform: uppercase; color: #475569; padding: 12px 10px; }
+    .pd-pill { display: inline-block; min-width: 38px; padding: 2px 12px; border: 1px solid; border-radius: 99px; font-weight: 600; font-size: .85rem; background: #fff; }
+
     .pulse-button { animation: pulse 2s infinite; }
-    @keyframes pulse { 
-        0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(13, 110, 253, 0.7); } 
-        70% { transform: scale(1.03); box-shadow: 0 0 0 10px rgba(13, 110, 253, 0); } 
-        100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(13, 110, 253, 0); } 
+    @keyframes pulse {
+        0%   { transform: scale(1);    box-shadow: 0 0 0 0 rgba(13, 110, 253, .7); }
+        70%  { transform: scale(1.03); box-shadow: 0 0 0 10px rgba(13, 110, 253, 0); }
+        100% { transform: scale(1);    box-shadow: 0 0 0 0 rgba(13, 110, 253, 0); }
     }
 </style>
 @endsection

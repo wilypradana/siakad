@@ -10,6 +10,7 @@ use App\Models\Kelas;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Schema;
 use Exception;
 
 class SiswaController extends Controller
@@ -23,7 +24,6 @@ class SiswaController extends Controller
             $query->where('kelas_id', $request->filter_kelas);
         }
 
-        // UBAH: Gunakan paginate() alih-alih get()
         // Angka 50 menunjukkan jumlah data maksimal yang tampil per halaman
         $data_siswa = $query->paginate(50)->withQueryString();
         
@@ -61,17 +61,19 @@ class SiswaController extends Controller
             }
 
             Siswa::create([
-                'user_id' => $user->id,
-                'kelas_id' => $request->kelas_id,
-                'nis' => $request->nis,
-                'nama' => $request->nama,
-                'no_hp' => $request->no_hp,
-                'nama_ortu' => $request->nama_ortu,
-                'alamat' => $request->alamat,
-                'foto' => $nama_foto,
-                'status' => 'aktif',
-                'status_bayar' => 0,    
-                'nomor_kartu' => ''
+                'user_id'       => $user->id,
+                'kelas_id'      => $request->kelas_id,
+                'nis'           => $request->nis,
+                'nama'          => $request->nama,
+                'tempat_lahir'  => $request->tempat_lahir,
+                'tanggal_lahir' => $request->tanggal_lahir,
+                'no_hp'         => $request->no_hp,
+                'nama_ortu'     => $request->nama_ortu,
+                'alamat'        => $request->alamat,
+                'foto'          => $nama_foto,
+                'status'        => 'aktif',
+                'status_bayar'  => 0,    
+                'nomor_kartu'   => ''
             ]);
 
             DB::commit();
@@ -96,23 +98,25 @@ class SiswaController extends Controller
             $nama_foto = $siswa->foto;
             if ($request->hasFile('foto')) {
                 // Perbaikan path saat menghapus foto lama
-                if ($siswa->foto && \Illuminate\Support\Facades\Storage::disk('public')->exists('siswa/' . $siswa->foto)) {
-                    \Illuminate\Support\Facades\Storage::disk('public')->delete('siswa/' . $siswa->foto);
+                if ($siswa->foto && Storage::disk('public')->exists('siswa/' . $siswa->foto)) {
+                    Storage::disk('public')->delete('siswa/' . $siswa->foto);
                 }
                 $file = $request->file('foto');
                 $nama_foto = time() . '_' . $siswa->nis . '.' . $file->getClientOriginalExtension();
                 $file->storeAs('siswa', $nama_foto, 'public'); 
             }
 
-            // KUNCI PERBAIKAN: Gunakan "??" untuk mempertahankan data lama jika input kosong
+            // Mempertahankan data lama jika input kosong atau belum ada di form
             $siswa->update([
-                'kelas_id'  => $request->kelas_id,
-                'nama'      => $request->nama,
-                'no_hp'     => $request->no_hp ?? $siswa->no_hp,
-                'nama_ortu' => $request->nama_ortu ?? $siswa->nama_ortu,
-                'alamat'    => $request->alamat ?? $siswa->alamat,
-                'status'    => $request->status ?? $siswa->status,
-                'foto'      => $nama_foto
+                'kelas_id'      => $request->kelas_id,
+                'nama'          => $request->nama,
+                'tempat_lahir'  => $request->has('tempat_lahir') ? ($request->tempat_lahir ?? $siswa->tempat_lahir) : $siswa->tempat_lahir,
+                'tanggal_lahir' => $request->has('tanggal_lahir') ? ($request->tanggal_lahir ?? $siswa->tanggal_lahir) : $siswa->tanggal_lahir,
+                'no_hp'         => $request->no_hp ?? $siswa->no_hp,
+                'nama_ortu'     => $request->nama_ortu ?? $siswa->nama_ortu,
+                'alamat'        => $request->alamat ?? $siswa->alamat,
+                'status'        => $request->status ?? $siswa->status,
+                'foto'          => $nama_foto
             ]);
 
             DB::commit();
@@ -144,7 +148,7 @@ class SiswaController extends Controller
 
             // 4. Hapus juga data akun login di tabel users
             if ($user_id) {
-                \App\Models\User::where('id', $user_id)->delete();
+                User::where('id', $user_id)->delete();
             }
 
             DB::commit();
@@ -170,7 +174,7 @@ class SiswaController extends Controller
             fgetcsv($fileData); 
 
             // MULAI TRANSAKSI DATABASE 
-            \Illuminate\Support\Facades\DB::beginTransaction();
+            DB::beginTransaction();
 
             try {
                 while (($row = fgetcsv($fileData, 1000, ",")) !== false) {
@@ -182,7 +186,7 @@ class SiswaController extends Controller
                         $nis = trim($row[0]);
                         $nama = trim($row[1]);
 
-                        $user = \App\Models\User::firstOrCreate(
+                        $user = User::firstOrCreate(
                             ['username' => $nis], 
                             [
                                 'name'     => $nama,
@@ -192,7 +196,7 @@ class SiswaController extends Controller
                             ]
                         );
 
-                        \App\Models\Siswa::updateOrCreate(
+                        Siswa::updateOrCreate(
                             ['nis' => $nis], 
                             [
                                 'nama'         => $nama,
@@ -206,11 +210,11 @@ class SiswaController extends Controller
                 }
                 
                 // SIMPAN KE DATABASE SEKALIGUS
-                \Illuminate\Support\Facades\DB::commit();
+                DB::commit();
                 
             } catch (\Exception $e) {
                 // BATALKAN JIKA ADA ERROR
-                \Illuminate\Support\Facades\DB::rollBack();
+                DB::rollBack();
                 fclose($fileData);
                 return back()->with('error', 'Terjadi kesalahan: ' . $e->getMessage());
             }
@@ -227,11 +231,11 @@ class SiswaController extends Controller
         $nama_file = 'Data_Siswa_SMK_Mulia_Buana.csv';
         
         // 2. Ambil semua data siswa (urutkan berdasarkan kelas dan nama)
-        $data_siswa = \App\Models\Siswa::with('kelas')
+        $data_siswa = Siswa::with('kelas')
             ->join('kelas', 'siswas.kelas_id', '=', 'kelas.id')
             ->orderBy('kelas.nama_kelas', 'asc')
             ->orderBy('siswas.nama', 'asc')
-            ->select('siswas.*') // Pastikan hanya menyeleksi data siswa
+            ->select('siswas.*')
             ->get();
 
         // 3. Atur format agar browser tahu ini file CSV yang harus didownload
@@ -272,15 +276,15 @@ class SiswaController extends Controller
         if ($request->ids) {
             
             // Tambahan kode untuk menghapus User ID dari bulk delete
-            $siswas = \App\Models\Siswa::whereIn('id', $request->ids)->get();
+            $siswas = Siswa::whereIn('id', $request->ids)->get();
             $userIds = $siswas->pluck('user_id')->filter()->toArray();
 
             // Hapus semua siswa yang dipilih
-            \App\Models\Siswa::whereIn('id', $request->ids)->delete();
+            Siswa::whereIn('id', $request->ids)->delete();
             
             // Hapus semua user yang terasosiasi
             if (!empty($userIds)) {
-                \App\Models\User::whereIn('id', $userIds)->delete();
+                User::whereIn('id', $userIds)->delete();
             }
             
             return back()->with('success', count($request->ids) . ' data siswa beserta akun login berhasil dihapus sekaligus!');
@@ -293,7 +297,7 @@ class SiswaController extends Controller
     {
         $siswa = Siswa::findOrFail($id);
         
-        // Generate Kode Unik: MB-2026-ABCDE
+        // Generate Kode Unik: MB-ABCDE
         $kodeUnik = "MB" . "-" . strtoupper(Str::random(5));
         
         $siswa->update([
@@ -320,9 +324,9 @@ class SiswaController extends Controller
     public function cetakMassal(Request $request)
     {
         $ids = explode(',', $request->ids);
-        $jenis_cetak = $request->query('jenis', 'semua'); // Tangkap parameter 'jenis'
+        $jenis_cetak = $request->query('jenis', 'semua');
         
-        $query = \App\Models\Siswa::with('kelas')->whereIn('id', $ids);
+        $query = Siswa::with('kelas')->whereIn('id', $ids);
 
         // Jika opsi yang dipilih adalah 'lunas', aktifkan filter status_bayar
         if ($jenis_cetak == 'lunas') {
@@ -362,10 +366,10 @@ class SiswaController extends Controller
         return back()->with('error', 'Pilih minimal satu siswa!');
     }
 
-    // FITUR BARU: Sinkronisasi seluruh password siswa lama menjadi NIS
+    // Sinkronisasi seluruh password siswa lama menjadi NIS
     public function syncPasswordToNis()
     {
-        $semua_siswa = \App\Models\Siswa::with('user')->get();
+        $semua_siswa = Siswa::with('user')->get();
         $jumlah_terupdate = 0;
 
         foreach ($semua_siswa as $siswa) {
@@ -380,6 +384,101 @@ class SiswaController extends Controller
         return back()->with('success', $jumlah_terupdate . ' password siswa berhasil disinkronkan menjadi NIS masing-masing!');
     }
 
+    /**
+     * Halaman Edit Profil & Foto Mandiri Siswa
+     */
+    public function profil()
+    {
+        $siswa = $this->getSiswaLogin();
+        $siswa->foto_resolved = $this->resolveFotoSiswa($siswa);
+
+        return view('siswa.profil', compact('siswa'));
+    }
+
+    /**
+     * Simpan Perubahan Profil & Foto Mandiri Siswa
+     */
+    public function updateProfil(Request $request)
+    {
+        $user  = auth()->user();
+        $siswa = $this->getSiswaLogin();
+
+        $request->validate([
+            'tempat_lahir'  => 'nullable|string|max:100',
+            'tanggal_lahir' => 'nullable|date|before:today',
+            'no_hp'         => 'nullable|string|max:20',
+            'nama_ortu'     => 'nullable|string|max:255',
+            'alamat'        => 'nullable|string|max:500',
+            'foto'          => 'nullable|image|mimes:jpeg,png,jpg|max:2048',
+            'password_baru' => 'nullable|string|min:6|confirmed',
+        ], [
+            'tanggal_lahir.date'      => 'Format tanggal lahir tidak valid.',
+            'tanggal_lahir.before'    => 'Tanggal lahir harus sebelum hari ini.',
+            'foto.image'              => 'File yang diunggah harus berupa gambar.',
+            'foto.mimes'              => 'Format foto harus JPG, JPEG, atau PNG.',
+            'foto.max'                => 'Ukuran foto maksimal 2 MB.',
+            'password_baru.min'       => 'Password baru minimal 6 karakter.',
+            'password_baru.confirmed' => 'Konfirmasi password baru tidak cocok.',
+        ]);
+
+        try {
+            $dataUpdate = [
+                'tempat_lahir'  => $request->tempat_lahir ? ucwords(strtolower($request->tempat_lahir)) : null,
+                'tanggal_lahir' => $request->tanggal_lahir ?: null,
+                'no_hp'         => $request->no_hp,
+                'nama_ortu'     => $request->nama_ortu ? strtoupper($request->nama_ortu) : null,
+                'alamat'        => $request->alamat,
+            ];
+
+            if ($request->hasFile('foto')) {
+                if (!empty($siswa->foto)) {
+                    $oldClean = preg_replace('#^(public/|storage/)#', '', ltrim($siswa->foto, '/'));
+                    if (Storage::disk('public')->exists($oldClean)) {
+                        Storage::disk('public')->delete($oldClean);
+                    }
+                    if (Storage::disk('public')->exists('siswa/' . $oldClean)) {
+                        Storage::disk('public')->delete('siswa/' . $oldClean);
+                    }
+                    if (is_file(public_path(ltrim($siswa->foto, '/')))) {
+                        @unlink(public_path(ltrim($siswa->foto, '/')));
+                    }
+                }
+
+                $pathFoto = $request->file('foto')->store('foto_siswa', 'public');
+                $dataUpdate['foto'] = $pathFoto;
+            }
+
+            $siswa->update($dataUpdate);
+
+            if ($request->filled('password_baru')) {
+                $user->update([
+                    'password' => Hash::make($request->password_baru),
+                ]);
+            }
+
+            return back()->with('success', 'Profil dan foto Anda berhasil diperbarui!');
+        } catch (\Exception $e) {
+            return back()->with('error', 'Terjadi kesalahan saat menyimpan profil: ' . $e->getMessage());
+        }
+    }
+
+    private function getSiswaLogin()
+    {
+        $user  = auth()->user();
+        $query = Siswa::with('kelas');
+
+        if (Schema::hasColumn('siswas', 'user_id')) {
+            $query->where(function ($q) use ($user) {
+                $q->where('user_id', $user->id)
+                  ->orWhere('nis', $user->username);
+            });
+        } else {
+            $query->where('nis', $user->username);
+        }
+
+        return $query->firstOrFail();
+    }
+
     public function cetakKartuDenganJadwal(Request $request)
     {
         $kelasId = $request->kelas_id;
@@ -387,9 +486,9 @@ class SiswaController extends Controller
 
         $jenisUjian = \App\Models\JenisUjian::findOrFail($jenisUjianId);
         
-        $querySiswa = \App\Models\Siswa::with('kelas')
-        ->where('kelas_id', $request->kelas_id)
-        ->orderBy('nama', 'asc');
+        $querySiswa = Siswa::with('kelas')
+            ->where('kelas_id', $request->kelas_id)
+            ->orderBy('nama', 'asc');
 
         if ($request->filled('siswa_id')) {
             $querySiswa->where('id', $request->siswa_id);
@@ -404,5 +503,128 @@ class SiswaController extends Controller
             ->groupBy('kelas_id');
 
         return view('admin.siswa.cetak_kartu_jadwal', compact('data_siswa', 'jenisUjian', 'jadwalPerKelas'));
+    }
+
+    public function cetakKartuPelajar($id)
+    {
+        $data_siswa = Siswa::with('kelas')
+            ->where('id', $id)
+            ->get();
+
+        if ($data_siswa->isEmpty()) {
+            return back()->with('error', 'Data siswa tidak ditemukan.');
+        }
+
+        $data_siswa->each(function ($siswa) {
+            $siswa->foto_resolved = $this->resolveFotoSiswa($siswa);
+        });
+
+        return view('admin.siswa.cetak_kartu_pelajar', compact('data_siswa'));
+    }
+
+    public function cetakKartuPelajarMassal(Request $request)
+    {
+        $query = Siswa::with('kelas')
+            ->orderBy('kelas_id', 'asc')
+            ->orderBy('nama', 'asc');
+
+        if ($request->filled('kelas_id') && $request->kelas_id !== 'all') {
+            if ($request->kelas_id === 'sma') {
+                $query->whereHas('kelas', function ($q) {
+                    $q->where('nama_kelas', 'LIKE', '%SMA%')
+                      ->orWhere('nama_kelas', 'LIKE', '%MIPA%')
+                      ->orWhere('nama_kelas', 'LIKE', '%IPS%')
+                      ->orWhere('nama_kelas', 'LIKE', '%FASE E%');
+                });
+            } elseif ($request->kelas_id === 'smk') {
+                $query->whereHas('kelas', function ($q) {
+                    $q->where('nama_kelas', 'NOT LIKE', '%SMA%')
+                      ->where('nama_kelas', 'NOT LIKE', '%MIPA%')
+                      ->where('nama_kelas', 'NOT LIKE', '%IPS%')
+                      ->where('nama_kelas', 'NOT LIKE', '%FASE E%');
+                });
+            } else {
+                $query->where('kelas_id', $request->kelas_id);
+            }
+        }
+
+        $data_siswa = $query->get();
+
+        if ($data_siswa->isEmpty()) {
+            return back()->with('error', 'Tidak ada data siswa pada filter yang dipilih.');
+        }
+
+        $data_siswa->each(function ($siswa) {
+            $siswa->foto_resolved = $this->resolveFotoSiswa($siswa);
+        });
+
+        return view('admin.siswa.cetak_kartu_pelajar', compact('data_siswa'));
+    }
+
+    private function resolveFotoSiswa($siswa): ?string
+    {
+        $fotoRaw = trim((string) data_get($siswa, 'foto'));
+        if ($fotoRaw === '') {
+            return null;
+        }
+
+        if (str_starts_with($fotoRaw, 'http://') || str_starts_with($fotoRaw, 'https://') || str_starts_with($fotoRaw, 'data:')) {
+            return $fotoRaw;
+        }
+
+        $cleanPath      = str_replace('\\', '/', ltrim($fotoRaw, '/\\'));
+        $withoutPublic  = preg_replace('#^public/#', '', $cleanPath);
+        $withoutStorage = preg_replace('#^storage/#', '', $withoutPublic);
+        $fileNameOnly   = basename($cleanPath);
+
+        // 1. Cek langsung di storage/app/public & storage/app (tetap tampil walau belum php artisan storage:link)
+        $storageCandidates = array_unique([
+            storage_path('app/public/' . $withoutStorage),
+            storage_path('app/' . $cleanPath),
+            storage_path('app/public/foto_siswa/' . $fileNameOnly),
+            storage_path('app/public/siswa/' . $fileNameOnly),
+            storage_path('app/public/photos/' . $fileNameOnly),
+        ]);
+
+        foreach ($storageCandidates as $absPath) {
+            if (is_file($absPath) && is_readable($absPath)) {
+                $mime    = @mime_content_type($absPath) ?: 'image/jpeg';
+                $rawData = @file_get_contents($absPath);
+                if ($rawData !== false) {
+                    return 'data:' . $mime . ';base64,' . base64_encode($rawData);
+                }
+            }
+        }
+
+        // 2. Cek di folder public/
+        $publicCandidates = array_unique([
+            $cleanPath,
+            $withoutPublic,
+            'storage/' . $withoutStorage,
+            'foto_siswa/' . $fileNameOnly,
+            'siswa/' . $fileNameOnly,
+            'uploads/siswa/' . $fileNameOnly,
+            'uploads/foto_siswa/' . $fileNameOnly,
+            'images/siswa/' . $fileNameOnly,
+            'img/siswa/' . $fileNameOnly,
+        ]);
+
+        foreach ($publicCandidates as $relPath) {
+            if (is_file(public_path($relPath))) {
+                return asset($relPath);
+            }
+        }
+
+        return null;
+    }
+
+    public function exportRekapSiswa()
+    {
+        $namaFile = 'Rekap_Siswa_Per_Kelas_Mulia_Buana_' . date('Y-m-d') . '.xlsx';
+
+        return \Maatwebsite\Excel\Facades\Excel::download(
+            new \App\Exports\RekapSiswaDashboardExport(),
+            $namaFile
+        );
     }
 }

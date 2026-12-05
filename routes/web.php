@@ -13,6 +13,7 @@ Route::get('/', [AuthController::class, 'index'])->name('login');
 Route::post('/login', [AuthController::class, 'login']);
 Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
 
+
 // --- GRUP ADMIN ---
 Route::middleware(['auth', 'role:admin'])->prefix('admin')->group(function () {
     Route::get('/dashboard', [AdminController::class, 'dashboard'])->name('admin.dashboard');
@@ -79,6 +80,9 @@ Route::middleware(['auth', 'role:admin'])->prefix('admin')->group(function () {
     Route::put('/nilai/{id}', [NilaiController::class, 'update'])->name('nilai.update');
     Route::delete('/nilai/{id}', [NilaiController::class, 'destroy'])->name('nilai.destroy');
 
+    Route::get('/nilai/cetak-format-manual', [NilaiController::class, 'cetakFormatManual'])->name('admin.nilai.cetak_format_manual');
+    Route::get('/nilai/download-format', [App\Http\Controllers\NilaiController::class, 'downloadFormatAdmin'])
+        ->name('admin.nilai.download_format');
     // Halaman Ujian Admin
     Route::get('/ujian', [UjianController::class, 'index'])->name('admin.ujian.index');
     
@@ -118,7 +122,16 @@ Route::middleware(['auth', 'role:admin'])->prefix('admin')->group(function () {
 
     // Cetak Tata Tertib Ujian
     Route::get('/ujian/cetak-tata-tertib', [UjianController::class, 'cetakTataTertib'])->name('admin.ujian.cetak_tata_tertib');
-});
+
+    Route::get('/siswa/{id}/cetak-kartu-pelajar', [App\Http\Controllers\SiswaController::class, 'cetakKartuPelajar'])
+        ->name('admin.siswa.cetak_kartu_pelajar');
+    Route::get('/siswa/cetak-kartu-pelajar-massal', [App\Http\Controllers\SiswaController::class, 'cetakKartuPelajarMassal'])
+        ->name('admin.siswa.cetak_kartu_pelajar_massal');
+
+    Route::get('/dashboard/export-rekap', [App\Http\Controllers\SiswaController::class, 'exportRekapSiswa'])
+        ->name('admin.dashboard.export_rekap');
+
+    });
 
 Route::middleware(['auth', 'role:admin,guru'])->group(function () {
     
@@ -159,7 +172,8 @@ Route::middleware(['auth', 'role:admin,guru'])->group(function () {
         Route::get('/ujian-list', [UjianController::class, 'index'])->name('ujian.index');
         Route::get('/absensi/{kelas_id}/{mapel_id}', [PortalGuruController::class, 'inputAbsensi'])->name('guru.absensi');
         Route::post('/absensi/simpan/{kelas_id}/{mapel_id}', [PortalGuruController::class, 'simpanAbsensi'])->name('guru.simpan_absensi');
-    });
+        Route::get('/download-format-nilai', [GuruController::class, 'downloadFormatNilai'])->name('guru.nilai.download_format');
+        });
 
     Route::prefix('wali-kelas')->group(function () {
         Route::get('/dashboard', [WaliKelasController::class, 'index'])->name('wali.dashboard');
@@ -188,6 +202,11 @@ Route::middleware(['auth', 'role:siswa'])->prefix('siswa')->group(function () {
     Route::post('/siswa/ujian/{id}/selesai', [PortalSiswaController::class, 'selesaiUjian'])->name('siswa.ujian.selesai');
     Route::get('/ujian/{id}/get-soal', [PortalSiswaController::class, 'getSoalCBT'])->name('siswa.ujian.get_soal');
     Route::post('/ujian/{id}/simpan-jawaban', [PortalSiswaController::class, 'simpanJawabanCBT'])->name('siswa.ujian.simpan_jawaban');
+
+    Route::get('/profil', [App\Http\Controllers\SiswaController::class, 'profil'])
+        ->name('siswa.profil.index');
+    Route::put('/profil', [App\Http\Controllers\SiswaController::class, 'updateProfil'])
+        ->name('siswa.profil.update');
 });
 
 // ==========================================

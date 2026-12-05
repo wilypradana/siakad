@@ -237,10 +237,12 @@
                 <!-- MENU SISWA -->
                 @if(auth()->user()->role == 'siswa')
                     <div class="sidebar-heading">Navigasi Siswa</div>
+                    <a href="{{ route('siswa.profil.index') }}" class="nav-link {{ request()->routeIs('siswa.profil.*') ? 'active' : '' }}">
+                        <i class="fas fa-user-circle me-2"></i> Profil & Foto Saya</a>
                     <a href="{{ route('siswa.dashboard') }}" class="{{ request()->is('siswa/dashboard') ? 'active' : '' }}"><i class="fas fa-user-graduate"></i> Portal Akademik</a>
                     <a href="{{ route('siswa.elearning.index') }}" class="{{ request()->is('siswa/elearning*') ? 'active' : '' }}">
-                        <i class="fas fa-laptop-house"></i> Portal E-Learning
-                    </a>
+                        <i class="fas fa-laptop-house"></i> Portal E-Learning</a>
+
                 @endif
 
                 <!-- WIDGET KECIL DI BAWAH SIDEBAR -->

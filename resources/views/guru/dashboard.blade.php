@@ -164,7 +164,7 @@
     {{-- ========================================================
         DAFTAR KELAS & PEMBELAJARAN
     ========================================================= --}}
-    <div class="d-flex align-items-end justify-content-between mb-3">
+    <div class="d-flex flex-column flex-md-row align-items-md-end justify-content-between gap-2 mb-3">
         <div>
             <div class="text-uppercase fw-bold mb-1" style="font-size:.7rem; letter-spacing:.1em; color: #2563eb;">
                 Pembelajaran
@@ -172,8 +172,11 @@
             <h5 id="mapel-bawah" class="fw-bold mb-1 text-dark">Kelas & Mata Pelajaran</h5>
             <p class="text-muted small mb-0">Daftar kelas yang menjadi tanggung jawab mengajar Anda.</p>
         </div>
-        <div class="d-none d-md-block">
-            <span class="badge rounded-pill bg-white text-secondary border shadow-sm px-3 py-1.5 fw-semibold" style="border-color: #e2e8f0 !important;">
+        <div class="d-flex align-items-center flex-wrap gap-2">
+            <button type="button" class="btn btn-success btn-sm rounded-pill px-3 py-1.5 fw-semibold shadow-sm" data-bs-toggle="modal" data-bs-target="#modalDownloadExcelGuru">
+                <i class="fas fa-file-excel me-1"></i> Download Format Nilai (Excel)
+            </button>
+            <span class="badge rounded-pill bg-white text-secondary border shadow-sm px-3 py-2 fw-semibold d-none d-md-inline-block" style="border-color: #e2e8f0 !important;">
                 <i class="fas fa-layer-group me-1 text-primary"></i> Total: {{ count($jadwal_mengajar) }} Kelas
             </span>
         </div>
@@ -269,5 +272,76 @@
     .transition-all:hover { transform: translateY(-2px); }
     .table-hover tbody tr:hover td { background-color: #f8fafc; }
 </style>
+
+@php
+    $listJenisGuru = \App\Models\JenisUjian::orderBy('id', 'desc')->get();
+    $listAjarGuru  = collect($jadwal_mengajar ?? [])
+        ->filter(fn($j) => isset($j->kelas, $j->mapel))
+        ->unique(fn($j) => $j->kelas_id . '|' . $j->mapel_id)
+        ->values();
+@endphp
+
+<div class="modal fade" id="modalDownloadExcelGuru" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow rounded-4">
+            <div class="modal-header bg-light border-bottom">
+                <h6 class="modal-title fw-bold text-dark">
+                    <i class="fas fa-file-excel text-success me-2"></i> Download Format Input Nilai (Excel)
+                </h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form action="{{ route('guru.nilai.download_format') }}" method="GET" id="formDownloadExcelGuru">
+                <div class="modal-body p-4">
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold text-dark">1. Pilih Jenis Ujian <span class="text-danger">*</span></label>
+                        <select name="jenis_ujian_id" class="form-select shadow-none" required>
+                            @foreach($listJenisGuru as $ju)
+                                <option value="{{ $ju->id }}">{{ $ju->nama_jenis }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+
+                    <div class="mb-2">
+                        <label class="form-label small fw-bold text-dark">2. Kelas & Mata Pelajaran</label>
+                        <select id="pilih_ajar_guru" class="form-select shadow-none" onchange="setKelasMapelGuru(this.value)">
+                            <option value="">-- Semua Kelas & Mapel Saya (Multi-Sheet) --</option>
+                            @foreach($listAjarGuru as $ajar)
+                                <option value="{{ $ajar->kelas_id }}|{{ $ajar->mapel_id }}">
+                                    {{ $ajar->kelas->nama_kelas }} — {{ $ajar->mapel->nama_mapel }}
+                                </option>
+                            @endforeach
+                        </select>
+                        <input type="hidden" name="kelas_id" id="guru_dl_kelas_id">
+                        <input type="hidden" name="mapel_id" id="guru_dl_mapel_id">
+                        <div class="form-text small">
+                            Nilai ujian online (CBT) yang sudah masuk otomatis terisi di dalam file Excel.
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer bg-light border-top">
+                    <button type="button" class="btn btn-sm btn-secondary rounded-pill px-3" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-sm btn-success rounded-pill px-4 fw-semibold">
+                        <i class="fas fa-download me-1"></i> Download (.xlsx)
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+function setKelasMapelGuru(val) {
+    const kInput = document.getElementById('guru_dl_kelas_id');
+    const mInput = document.getElementById('guru_dl_mapel_id');
+    if (!val) {
+        kInput.value = '';
+        mInput.value = '';
+        return;
+    }
+    const parts = val.split('|');
+    kInput.value = parts[0] || '';
+    mInput.value = parts[1] || '';
+}
+</script>
 
 @endsection

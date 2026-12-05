@@ -43,7 +43,11 @@
             <button type="submit" class="btn btn-warning shadow-sm text-dark fw-bold">
                 <i class="fas fa-key me-1"></i> Sync Password = NIS
             </button>
+
         </form>
+        <button type="button" class="btn btn-outline-primary bg-white btn-sm rounded-pill px-3 py-2 fw-semibold shadow-sm" data-bs-toggle="modal" data-bs-target="#modalCetakKartuPelajar">
+                <i class="fas fa-id-card me-1"></i> Cetak Kartu Pelajar
+            </button>
     </div>
 </div>
 
@@ -103,6 +107,54 @@
                 </thead>
                 <tbody>
                     @foreach($data_siswa as $siswa)
+                    @php
+                        $fotoRawEdit = trim((string) data_get($siswa, 'foto'));
+                        $fotoUrlEdit = null;
+                        if ($fotoRawEdit !== '') {
+                            if (str_starts_with($fotoRawEdit, 'http://') || str_starts_with($fotoRawEdit, 'https://') || str_starts_with($fotoRawEdit, 'data:')) {
+                                $fotoUrlEdit = $fotoRawEdit;
+                            } else {
+                                $cleanEdit      = ltrim($fotoRawEdit, '/');
+                                $noPublicEdit   = preg_replace('#^public/#', '', $cleanEdit);
+                                $noStorageEdit  = preg_replace('#^storage/#', '', $noPublicEdit);
+                                $baseNameEdit   = basename($cleanEdit);
+
+                                foreach (array_unique([
+                                    $cleanEdit,
+                                    $noPublicEdit,
+                                    'storage/' . $noStorageEdit,
+                                    'foto_siswa/' . $baseNameEdit,
+                                    'uploads/siswa/' . $baseNameEdit,
+                                    'uploads/foto_siswa/' . $baseNameEdit,
+                                    'images/siswa/' . $baseNameEdit,
+                                    'img/siswa/' . $baseNameEdit,
+                                ]) as $relEdit) {
+                                    if (is_file(public_path($relEdit))) {
+                                        $fotoUrlEdit = asset($relEdit);
+                                        break;
+                                    }
+                                }
+
+                                if (!$fotoUrlEdit) {
+                                    foreach (array_unique([
+                                        storage_path('app/public/' . $noStorageEdit),
+                                        storage_path('app/' . $cleanEdit),
+                                        storage_path('app/public/foto_siswa/' . $baseNameEdit),
+                                        storage_path('app/public/siswa/' . $baseNameEdit),
+                                    ]) as $absEdit) {
+                                        if (is_file($absEdit)) {
+                                            $mimeEdit = @mime_content_type($absEdit) ?: 'image/jpeg';
+                                            $binEdit  = @file_get_contents($absEdit);
+                                            if ($binEdit !== false) {
+                                                $fotoUrlEdit = 'data:' . $mimeEdit . ';base64,' . base64_encode($binEdit);
+                                                break;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    @endphp
                     <tr>
                         <td><input type="checkbox" class="check-item form-check-input" value="{{ $siswa->id }}"></td>
                         <td class="fw-bold">{{ $siswa->nis }}</td>
@@ -148,6 +200,9 @@
                                     @csrf @method('DELETE')
                                     <button type="submit" class="btn btn-danger btn-sm"><i class="fas fa-trash"></i></button>
                                 </form>
+                                <a href="{{ route('admin.siswa.cetak_kartu_pelajar', $siswa->id) }}" target="_blank" class="btn btn-sm btn-outline-info" title="Cetak Kartu Pelajar">
+                                    <i class="fas fa-id-card"></i>
+                                </a>
                             </div>
                         </td>
                     </tr>
@@ -173,6 +228,16 @@
                                         <div class="mb-3 text-dark">
                                             <label class="fw-bold mb-1">Nama Lengkap</label>
                                             <input type="text" name="nama" class="form-control" value="{{ $siswa->nama }}" required>
+                                        </div>
+                                        <div class="row g-2 mb-3 text-dark">
+                                            <div class="col-6">
+                                                <label class="fw-bold mb-1">Tempat Lahir</label>
+                                                <input type="text" name="tempat_lahir" class="form-control" value="{{ $siswa->tempat_lahir }}" placeholder="Contoh: Bogor">
+                                            </div>
+                                            <div class="col-6">
+                                                <label class="fw-bold mb-1">Tanggal Lahir</label>
+                                                <input type="date" name="tanggal_lahir" class="form-control" value="{{ $siswa->tanggal_lahir }}">
+                                            </div>
                                         </div>
 
                                         <div class="mb-3 text-dark">
@@ -214,8 +279,13 @@
                                         <div class="mb-3 text-dark">
                                             <label class="fw-bold mb-1">Foto Profile (Opsional)</label>
                                             <input type="file" name="foto" class="form-control" accept="image/png, image/jpeg, image/jpg">
-                                            @if($siswa->foto)
-                                                <small class="text-success mt-1 d-block"><i class="fas fa-check-circle me-1"></i>Siswa ini sudah memiliki foto. Upload file baru jika ingin mengganti.</small>
+                                            @if($fotoUrlEdit)
+                                                <div class="d-flex align-items-center gap-2 mt-2">
+                                                    <img src="{{ $fotoUrlEdit }}" alt="Foto {{ $siswa->nama }}" class="rounded border shadow-sm" style="width: 48px; height: 60px; object-fit: cover; object-position: center top;" onerror="this.style.display='none'">
+                                                    <small class="text-success d-block"><i class="fas fa-check-circle me-1"></i>Siswa ini sudah memiliki foto. Upload file baru jika ingin mengganti.</small>
+                                                </div>
+                                            @elseif($siswa->foto)
+                                                <small class="text-warning mt-1 d-block"><i class="fas fa-exclamation-circle me-1"></i>File foto lama tidak ditemukan di server. Silakan upload ulang foto siswa.</small>
                                             @endif
                                         </div>
 
@@ -258,6 +328,16 @@
                     <div class="mb-3 text-dark">
                         <label class="fw-bold mb-1">Nama Lengkap <span class="text-danger">*</span></label>
                         <input type="text" name="nama" class="form-control" required placeholder="Sesuai Akta Kelahiran">
+                    </div>
+                    <div class="row g-2 mb-3 text-dark">
+                        <div class="col-6">
+                            <label class="fw-bold mb-1">Tempat Lahir</label>
+                            <input type="text" name="tempat_lahir" class="form-control" value="{{ $siswa->tempat_lahir }}" placeholder="Contoh: Bogor">
+                        </div>
+                        <div class="col-6">
+                            <label class="fw-bold mb-1">Tanggal Lahir</label>
+                            <input type="date" name="tanggal_lahir" class="form-control" value="{{ $siswa->tanggal_lahir }}">
+                        </div>
                     </div>
 
                     <div class="mb-3 text-dark">
@@ -484,4 +564,57 @@ function prosesCetakKartu(jenis) {
     }
 
 </script>
+
+
+@php
+    $listKelasKartuPelajar = \App\Models\Kelas::orderBy('nama_kelas', 'asc')->get();
+@endphp
+
+<!-- MODAL CETAK KARTU PELAJAR MASSAL -->
+<div class="modal fade" id="modalCetakKartuPelajar" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow rounded-4">
+            <div class="modal-header bg-light border-bottom">
+                <h6 class="modal-title fw-bold text-dark">
+                    <i class="fas fa-id-card text-primary me-2"></i> Cetak Kartu Pelajar (Massal)
+                </h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form action="{{ route('admin.siswa.cetak_kartu_pelajar_massal') }}" method="GET" target="_blank">
+                <div class="modal-body p-4">
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold text-dark">Pilih Target Kelas / Jenjang <span class="text-danger">*</span></label>
+                        <select name="kelas_id" class="form-select shadow-none" required>
+                            <option value="">-- Pilih Kelas / Jenjang --</option>
+                            <option value="sma">Semua Kelas SMA (SMAS Mulia Buana)</option>
+                            <option value="smk">Semua Kelas SMK (SMKS Mulia Buana)</option>
+                            <optgroup label="Per Kelas">
+                                @foreach($listKelasKartuPelajar as $kls)
+                                    <option value="{{ $kls->id }}">{{ $kls->nama_kelas }}</option>
+                                @endforeach
+                            </optgroup>
+                        </select>
+                    </div>
+
+                    <div class="mb-2">
+                        <label class="form-label small fw-bold text-dark">Mode Lembar Cetak</label>
+                        <select name="mode" class="form-select shadow-none">
+                            <option value="depan_belakang">Depan + Belakang (5 Kartu / Lembar A4 — Siap Lipat)</option>
+                            <option value="depan_saja">Depan Saja (10 Kartu / Lembar A4 — Hemat Kertas)</option>
+                        </select>
+                        <div class="form-text small">
+                            Ukuran tiap kartu mengikuti standar CR80 (85,6 × 54 mm). Nama Kepala Sekolah dan Titimangsa dapat diedit langsung sebelum mencetak.
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer bg-light border-top">
+                    <button type="button" class="btn btn-sm btn-secondary rounded-pill px-3" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-sm btn-primary rounded-pill px-4 fw-semibold">
+                        <i class="fas fa-print me-1"></i> Buka Halaman Cetak
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
 @endsection

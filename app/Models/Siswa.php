@@ -11,18 +11,18 @@ class Siswa extends Model
 
     // Tambahkan baris sakti ini untuk membuka blokir mass assignment
     protected $fillable = [
-        'user_id',
-        'kelas_id',
         'nis',
         'nama',
-        'status_bayar', // Pastikan ini ada
-        'nomor_kartu',  // Pastikan ini ada
+        'tempat_lahir',
+        'tanggal_lahir',
+        'kelas_id',
         'no_hp',
-        'alamat',
         'nama_ortu',
+        'alamat',
         'foto',
-        'status'
-        
+        'status',
+        'status_bayar',
+        'nomor_kartu',
     ];
 
     // Relasi: Siswa dimiliki oleh satu Kelas
