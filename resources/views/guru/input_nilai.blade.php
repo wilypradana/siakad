@@ -14,7 +14,7 @@
     $labelUjianCol  = $isSasMode ? 'Nilai Ujian (SAS)' : ($isSatMode ? 'Nilai Ujian (SAT)' : 'Nilai Ujian');
 
     $namaKelas = $kelas->nama_kelas ?? (\App\Models\Kelas::find($kelas_id)->nama_kelas ?? 'Data Kelas');
-    $kkm       = 75; // batas "perlu bimbingan" (sama dengan yang dipakai generator deskripsi)
+    $kkm       = (int) ($mapel->kkm ?? 75); // default 75 dari tabel mapels
     $jmlSiswa  = count($data_siswa);
 @endphp
 
@@ -179,10 +179,33 @@
         <div>
             <a href="{{ route('guru.dashboard') }}" class="inv-back"><i class="fas fa-arrow-left me-1"></i> Kembali ke Dashboard</a>
             <h3 class="inv-title mt-2 mb-2">Input Nilai</h3>
-            <div class="d-flex flex-wrap gap-2">
+            <div class="d-flex flex-wrap align-items-center gap-2">
                 <span class="inv-chip"><i class="fas fa-book text-primary"></i> <b>{{ $mapel->nama_mapel }}</b></span>
                 <span class="inv-chip"><i class="fas fa-door-open text-warning"></i> Kelas <b>{{ $namaKelas }}</b></span>
                 <span class="inv-chip"><i class="fas fa-users text-success"></i> <b>{{ $jmlSiswa }}</b> siswa</span>
+
+                {{-- CHIP & INLINE EDITOR KKM MAPEL --}}
+                <span class="inv-chip" id="kkmViewBox" style="border-color:#bfdbfe; background:#eff6ff;">
+                    <i class="fas fa-bullseye text-primary"></i>
+                    <span>KKM: <b id="kkmDisplayText" class="text-primary">{{ $kkm }}</b></span>
+                    <button type="button" onclick="bukaEditKkm()" class="btn btn-link p-0 ms-1 text-primary fw-bold text-decoration-none" style="font-size:.78rem;" title="Edit KKM Mata Pelajaran">
+                        <i class="fas fa-pen-to-square"></i> Edit
+                    </button>
+                </span>
+
+                <span class="inv-chip d-none" id="kkmEditBox" style="border-color:#2563eb; background:#fff; box-shadow:0 0 0 3px rgba(37,99,235,.12);">
+                    <i class="fas fa-bullseye text-primary"></i>
+                    <span class="fw-semibold text-dark">KKM:</span>
+                    <input type="number" id="inputKkmMapel" value="{{ $kkm }}" min="0" max="100"
+                           class="form-control form-control-sm text-center fw-bold px-1 py-0"
+                           style="width:58px; height:24px; border-radius:6px; font-size:.82rem;">
+                    <button type="button" id="btnSimpanKkm" onclick="simpanKkmMapel()" class="btn btn-primary btn-sm py-0 px-2 fw-semibold" style="height:24px; font-size:.75rem; border-radius:6px;">
+                        Simpan
+                    </button>
+                    <button type="button" onclick="batalEditKkm()" class="btn btn-light btn-sm py-0 px-2 text-muted" style="height:24px; font-size:.75rem; border-radius:6px;">
+                        Batal
+                    </button>
+                </span>
             </div>
         </div>
 
@@ -302,8 +325,8 @@
                 </div>
 
                 <div class="inv-legend mt-3">
-                    <span><i style="background:#d1fae5;"></i>Nilai ≥ {{ $kkm }}</span>
-                    <span><i style="background:#fee2e2;"></i>Di bawah {{ $kkm }} (perlu bimbingan)</span>
+                    <span><i style="background:#d1fae5;"></i>Nilai ≥ <span id="legendKkmOk">{{ $kkm }}</span></span>
+                    <span><i style="background:#fee2e2;"></i>Di bawah <span id="legendKkmLow">{{ $kkm }}</span> (perlu bimbingan)</span>
                     <span><i style="background:#ef4444;"></i>Angka tidak valid (harus 0–100)</span>
                     <span class="d-none d-md-inline"><i class="fas fa-keyboard" style="width:auto;background:none;"></i>Tips: tekan <b>Enter</b> atau panah ↑↓ untuk pindah ke siswa berikutnya</span>
                 </div>
@@ -478,9 +501,93 @@
 <div id="invToast"></div>
 
 <script>
-const KKM = {{ $kkm }};
+let KKM = {{ $kkm }};
 const formNilai = document.getElementById('formInputNilai');
 let adaPerubahan = false;
+
+/* ---------- Edit & Simpan KKM Mapel (Inline AJAX) ---------- */
+function bukaEditKkm() {
+    document.getElementById('kkmViewBox').classList.add('d-none');
+    document.getElementById('kkmEditBox').classList.remove('d-none');
+    const inp = document.getElementById('inputKkmMapel');
+    inp.value = KKM;
+    inp.focus();
+    inp.select();
+}
+
+function batalEditKkm() {
+    document.getElementById('kkmEditBox').classList.add('d-none');
+    document.getElementById('kkmViewBox').classList.remove('d-none');
+}
+
+function terapkanKkmBaru(kkmBaru) {
+    KKM = kkmBaru;
+    document.getElementById('kkmDisplayText').textContent = KKM;
+    const legOk = document.getElementById('legendKkmOk');
+    const legLow = document.getElementById('legendKkmLow');
+    if (legOk) legOk.textContent = KKM;
+    if (legLow) legLow.textContent = KKM;
+
+    // Perbarui warna seluruh kolom angka dan badge Nilai Akhir sesuai KKM baru
+    document.querySelectorAll('.nilai-input').forEach(warnaiInput);
+    document.querySelectorAll('.nilai-akhir-display').forEach(el => {
+        const v = parseFloat(el.textContent);
+        if (!isNaN(v)) {
+            el.className = 'inv-akhir nilai-akhir-display ' + (v >= KKM ? 'ok' : 'low');
+        }
+    });
+}
+
+async function simpanKkmMapel() {
+    const inp = document.getElementById('inputKkmMapel');
+    const btn = document.getElementById('btnSimpanKkm');
+    const nilaiKkm = parseInt(inp.value, 10);
+
+    if (isNaN(nilaiKkm) || nilaiKkm < 0 || nilaiKkm > 100) {
+        toast('Nilai KKM harus berupa angka antara 0 sampai 100.', 'warn');
+        inp.focus();
+        return;
+    }
+
+    const teksAsli = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '...';
+
+    try {
+        const res = await fetch("{{ url('/guru/mapel/' . $mapel->id . '/update-kkm') }}", {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-CSRF-TOKEN': '{{ csrf_token() }}'
+            },
+            body: JSON.stringify({ kkm: nilaiKkm })
+        });
+
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+            throw new Error(data.message || 'Gagal menyimpan KKM.');
+        }
+
+        terapkanKkmBaru(data.kkm);
+        batalEditKkm();
+        toast(data.message, 'ok');
+    } catch (err) {
+        toast(err.message, 'warn');
+    } finally {
+        btn.disabled = false;
+        btn.textContent = teksAsli;
+    }
+}
+
+document.getElementById('inputKkmMapel')?.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') {
+        e.preventDefault();
+        simpanKkmMapel();
+    } else if (e.key === 'Escape') {
+        batalEditKkm();
+    }
+});
 
 /* ---------- Notifikasi kecil (pengganti alert) ---------- */
 function toast(pesan, tipe = '') {
@@ -524,7 +631,7 @@ function updateProgress() {
     document.getElementById('progBar').style.width = Math.round((lengkap / total) * 100) + '%';
 }
 
-/* ---------- 1. Hitung Nilai Akhir (rumus tidak berubah) ---------- */
+/* ---------- 1. Hitung Nilai Akhir ---------- */
 function hitungNilaiAkhir(siswaId) {
     const row = document.querySelector(`tr[data-siswa-id="${siswaId}"]`);
     if (!row) return;
@@ -560,7 +667,7 @@ function hitungNilaiAkhir(siswaId) {
     display.className = 'inv-akhir nilai-akhir-display ' + (nilaiAkhir >= KKM ? 'ok' : 'low');
 }
 
-/* ---------- 2. Deskripsi per siswa ---------- */
+/* ---------- 2. Deskripsi per siswa (mengikuti KKM mapel) ---------- */
 function generateDeskripsiSiswa(siswaId, silent = false) {
     const tp1Text = document.getElementById('master_tp1')?.value.trim();
     const tp2Text = document.getElementById('master_tp2')?.value.trim();
@@ -605,11 +712,11 @@ function generateDeskripsiSiswa(siswaId, silent = false) {
 
     let kalimatRendah = '';
     if (daftarTP.length === 1 || tertinggi.materi === terendah.materi) {
-        kalimatRendah = terendah.nilai < 75
+        kalimatRendah = terendah.nilai < KKM
             ? `Perlu bimbingan dan pendampingan lebih lanjut dalam ${terendah.materi}.`
             : `Pertahankan capaian belajar dalam ${terendah.materi}.`;
     } else {
-        kalimatRendah = terendah.nilai < 75
+        kalimatRendah = terendah.nilai < KKM
             ? `Perlu bimbingan dan peningkatan dalam hal ${terendah.materi}.`
             : `Perlu penguatan dan peningkatan lebih lanjut dalam ${terendah.materi}.`;
     }
@@ -669,7 +776,6 @@ function pindahBaris(el, arah) {
 }
 
 document.addEventListener('DOMContentLoaded', function () {
-    /* Cadangan otomatis teks Materi TP di browser */
     const storageKey = 'tp_draft_{{ $kelas_id }}_{{ $mapel->id }}_{{ $jenis_terpilih }}';
     const fields = ['master_tp1', 'master_tp2', 'master_tp3'];
 
@@ -687,7 +793,6 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     } catch (e) {}
 
-    /* Warna awal + hitung ulang nilai STS otomatis (SAS/SAT) */
     document.querySelectorAll('.nilai-input').forEach(warnaiInput);
 
     document.querySelectorAll('.baris-siswa[data-is-sas-sat="1"]').forEach(row => {
@@ -703,7 +808,6 @@ document.addEventListener('DOMContentLoaded', function () {
     updateProgress();
 });
 
-/* Satu listener untuk semua input nilai */
 formNilai.addEventListener('input', function (e) {
     const el = e.target;
 
@@ -717,12 +821,10 @@ formNilai.addEventListener('input', function (e) {
     }
 });
 
-/* Klik kolom angka = langsung terpilih, tinggal ketik */
 formNilai.addEventListener('focusin', function (e) {
     if (e.target.matches('input[type=number]')) e.target.select();
 });
 
-/* Enter tidak lagi menyimpan form secara tidak sengaja, tapi pindah ke siswa berikutnya */
 formNilai.addEventListener('keydown', function (e) {
     const el = e.target;
     if (!el.matches('input')) return;
@@ -736,7 +838,6 @@ formNilai.addEventListener('keydown', function (e) {
     }
 });
 
-/* Cari siswa */
 document.getElementById('cariSiswa')?.addEventListener('input', function () {
     const kata = this.value.trim().toLowerCase();
     document.querySelectorAll('.baris-siswa').forEach(row => {
@@ -744,7 +845,6 @@ document.getElementById('cariSiswa')?.addEventListener('input', function () {
     });
 });
 
-/* Tombol simpan */
 const btnSimpan = document.getElementById('btnSimpan');
 const labelSimpan = btnSimpan ? btnSimpan.innerHTML : '';
 
@@ -763,7 +863,6 @@ window.addEventListener('pageshow', function () {
     }
 });
 
-/* Peringatan jika pindah halaman sebelum menyimpan */
 window.addEventListener('beforeunload', function (e) {
     if (adaPerubahan) {
         e.preventDefault();

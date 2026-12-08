@@ -2,28 +2,32 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Http\Request;
+use App\Models\JenisUjian;
+use App\Models\Kelas;
+use App\Models\Mapel;
 use App\Models\Nilai;
 use App\Models\Siswa;
-use App\Models\Mapel;
-use App\Models\JenisUjian;
-use App\Models\Kelas; // Tambahkan model Kelas
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
+use Maatwebsite\Excel\Facades\Excel;
 
 class NilaiController extends Controller
 {
     public function index(Request $request)
     {
-        $data_siswa = Siswa::all();
-        $data_mapel = Mapel::all();
-        $data_jenis = JenisUjian::all();
-        $data_kelas = Kelas::all(); 
+        $data_siswa = Siswa::orderBy('nama', 'asc')->get();
+        $data_mapel = Mapel::orderBy('nama_mapel', 'asc')->get();
+        $data_jenis = JenisUjian::orderBy('id', 'asc')->get();
+        $data_kelas = Kelas::orderBy('nama_kelas', 'asc')->get();
 
-        // Hanya proses pencarian jika admin sudah memilih filter
-        if ($request->filled('kelas_id') || $request->filled('mapel_id')) {
-            $query = Nilai::with(['siswa', 'mapel', 'jenisUjian']);
+        // Hanya proses pencarian jika admin sudah memilih minimal satu filter
+        if ($request->filled('kelas_id') || $request->filled('mapel_id') || $request->filled('jenis_ujian_id')) {
+            $query = Nilai::with(['siswa.kelas', 'mapel', 'jenisUjian']);
 
             if ($request->filled('kelas_id')) {
-                $query->whereHas('siswa', function($q) use ($request) {
+                $query->whereHas('siswa', function ($q) use ($request) {
                     $q->where('kelas_id', $request->kelas_id);
                 });
             }
@@ -32,62 +36,81 @@ class NilaiController extends Controller
                 $query->where('mapel_id', $request->mapel_id);
             }
 
-            $data_nilai = $query->get();
+            if ($request->filled('jenis_ujian_id')) {
+                $query->where('jenis_ujian_id', $request->jenis_ujian_id);
+            }
+
+            $data_nilai = $query->get()
+                ->sortBy(fn($item) => strtolower($item->siswa->nama ?? ''))
+                ->values();
         } else {
             // Kosongkan data jika halaman baru saja dibuka
-            $data_nilai = collect(); 
+            $data_nilai = collect();
         }
 
-        return view('admin.nilai.index', compact('data_nilai', 'data_siswa', 'data_mapel', 'data_jenis', 'data_kelas'));
+        return view('admin.nilai.index', compact(
+            'data_nilai',
+            'data_siswa',
+            'data_mapel',
+            'data_jenis',
+            'data_kelas'
+        ));
     }
 
     public function store(Request $request)
     {
-        // Rumus Kurikulum Merdeka
-        $s1 = $request->sumatif_1 ?? 0;
-        $s2 = $request->sumatif_2 ?? 0;
-        $s3 = $request->sumatif_3 ?? 0;
-        $ujian = $request->nilai_ujian ?? 0;
-
-        $jml_sumatif = ($s1 + $s2 + $s3) / 3;
-        $nilai_akhir = round(($jml_sumatif + $ujian) / 2);
-
-        Nilai::create([
-            'siswa_id' => $request->siswa_id,
-            'mapel_id' => $request->mapel_id,
-            'jenis_ujian_id' => $request->jenis_ujian_id,
-            'sumatif_1' => $s1,
-            'sumatif_2' => $s2,
-            'sumatif_3' => $s3,
-            'nilai_ujian' => $ujian,
-            'nilai_akhir' => $nilai_akhir
+        $request->validate([
+            'siswa_id'              => 'required|exists:siswas,id',
+            'mapel_id'              => 'required|exists:mapels,id',
+            'jenis_ujian_id'        => 'required|exists:jenis_ujians,id',
+            'sumatif_1'             => 'nullable|numeric|min:0|max:100',
+            'sumatif_2'             => 'nullable|numeric|min:0|max:100',
+            'sumatif_3'             => 'nullable|numeric|min:0|max:100',
+            'nilai_sts'             => 'nullable|numeric|min:0|max:100',
+            'nilai_ujian'           => 'nullable|numeric|min:0|max:100',
+            'deskripsi_tercapai'    => 'nullable|string',
+            'deskripsi_peningkatan' => 'nullable|string',
         ]);
 
-        return back()->with('success', 'Data Nilai berhasil ditambahkan!');
+        $payload = $this->susunPayloadNilai($request);
+
+        // Gunakan updateOrCreate agar tidak terjadi duplikasi nilai pada siswa, mapel, & jenis ujian yang sama
+        Nilai::updateOrCreate(
+            [
+                'siswa_id'       => $request->siswa_id,
+                'mapel_id'       => $request->mapel_id,
+                'jenis_ujian_id' => $request->jenis_ujian_id,
+            ],
+            $payload
+        );
+
+        return back()->with('success', 'Data Nilai berhasil disimpan!');
     }
 
     public function update(Request $request, $id)
     {
+        $request->validate([
+            'siswa_id'              => 'required|exists:siswas,id',
+            'mapel_id'              => 'required|exists:mapels,id',
+            'jenis_ujian_id'        => 'required|exists:jenis_ujians,id',
+            'sumatif_1'             => 'nullable|numeric|min:0|max:100',
+            'sumatif_2'             => 'nullable|numeric|min:0|max:100',
+            'sumatif_3'             => 'nullable|numeric|min:0|max:100',
+            'nilai_sts'             => 'nullable|numeric|min:0|max:100',
+            'nilai_ujian'           => 'nullable|numeric|min:0|max:100',
+            'deskripsi_tercapai'    => 'nullable|string',
+            'deskripsi_peningkatan' => 'nullable|string',
+        ]);
+
         $nilai = Nilai::findOrFail($id);
 
-        $s1 = $request->sumatif_1 ?? 0;
-        $s2 = $request->sumatif_2 ?? 0;
-        $s3 = $request->sumatif_3 ?? 0;
-        $ujian = $request->nilai_ujian ?? 0;
-
-        $jml_sumatif = ($s1 + $s2 + $s3) / 3;
-        $nilai_akhir = round(($jml_sumatif + $ujian) / 2);
-
-        $nilai->update([
-            'siswa_id' => $request->siswa_id,
-            'mapel_id' => $request->mapel_id,
+        $payload = array_merge([
+            'siswa_id'       => $request->siswa_id,
+            'mapel_id'       => $request->mapel_id,
             'jenis_ujian_id' => $request->jenis_ujian_id,
-            'sumatif_1' => $s1,
-            'sumatif_2' => $s2,
-            'sumatif_3' => $s3,
-            'nilai_ujian' => $ujian,
-            'nilai_akhir' => $nilai_akhir
-        ]);
+        ], $this->susunPayloadNilai($request));
+
+        $nilai->update($payload);
 
         return back()->with('success', 'Data Nilai berhasil diperbarui!');
     }
@@ -109,7 +132,7 @@ class NilaiController extends Controller
             'mode_kolom'     => 'nullable|in:dengan_tp,tanpa_tp',
         ]);
 
-        $jenisUjian   = \App\Models\JenisUjian::findOrFail($request->jenis_ujian_id);
+        $jenisUjian   = JenisUjian::findOrFail($request->jenis_ujian_id);
         $modeKolom    = $request->input('mode_kolom', 'dengan_tp');
         $isiNilaiAda  = $request->boolean('isi_nilai_ada', true);
         $daftarLembar = collect();
@@ -117,14 +140,14 @@ class NilaiController extends Controller
         if ($request->mode_target === 'guru') {
             $guru = \App\Models\Guru::findOrFail($request->guru_id);
 
-            $relasi = \Illuminate\Support\Facades\DB::table('pembelajarans')
+            $relasi = DB::table('pembelajarans')
                 ->where('guru_id', $guru->id)
                 ->select('kelas_id', 'mapel_id')
                 ->distinct()
                 ->get();
 
-            $kelasMap = \App\Models\Kelas::whereIn('id', $relasi->pluck('kelas_id'))->get()->keyBy('id');
-            $mapelMap = \App\Models\Mapel::whereIn('id', $relasi->pluck('mapel_id'))->get()->keyBy('id');
+            $kelasMap = Kelas::whereIn('id', $relasi->pluck('kelas_id'))->get()->keyBy('id');
+            $mapelMap = Mapel::whereIn('id', $relasi->pluck('mapel_id'))->get()->keyBy('id');
 
             foreach ($relasi as $item) {
                 $kelas = $kelasMap->get($item->kelas_id);
@@ -144,9 +167,9 @@ class NilaiController extends Controller
                 fn($a, $b) => strcmp($a['mapel']->nama_mapel, $b['mapel']->nama_mapel),
             ])->values();
         } else {
-            $kelas = \App\Models\Kelas::findOrFail($request->kelas_id);
+            $kelas = Kelas::findOrFail($request->kelas_id);
 
-            $queryPembelajaran = \Illuminate\Support\Facades\DB::table('pembelajarans')
+            $queryPembelajaran = DB::table('pembelajarans')
                 ->where('kelas_id', $kelas->id);
 
             if ($request->mode_target === 'kelas_satu_mapel') {
@@ -156,7 +179,7 @@ class NilaiController extends Controller
             $relasi = $queryPembelajaran->select('mapel_id', 'guru_id')->distinct()->get();
 
             if ($relasi->isNotEmpty()) {
-                $mapelMap = \App\Models\Mapel::whereIn('id', $relasi->pluck('mapel_id'))->get()->keyBy('id');
+                $mapelMap = Mapel::whereIn('id', $relasi->pluck('mapel_id'))->get()->keyBy('id');
                 $guruMap  = \App\Models\Guru::whereIn('id', $relasi->pluck('guru_id')->filter())->get()->keyBy('id');
 
                 foreach ($relasi as $item) {
@@ -174,7 +197,7 @@ class NilaiController extends Controller
 
                 $daftarLembar = $daftarLembar->sortBy(fn($item) => $item['mapel']->nama_mapel)->values();
             } elseif ($request->mode_target === 'kelas_satu_mapel') {
-                $mapel = \App\Models\Mapel::findOrFail($request->mapel_id);
+                $mapel = Mapel::findOrFail($request->mapel_id);
                 $daftarLembar->push([
                     'kelas'     => $kelas,
                     'mapel'     => $mapel,
@@ -186,13 +209,13 @@ class NilaiController extends Controller
 
         // Lengkapi daftar siswa & nilai yang sudah tersimpan (opsional)
         $daftarLembar = $daftarLembar->map(function ($lembar) use ($jenisUjian, $isiNilaiAda) {
-            $siswas = \App\Models\Siswa::where('kelas_id', $lembar['kelas']->id)
+            $siswas = Siswa::where('kelas_id', $lembar['kelas']->id)
                 ->orderBy('nama', 'asc')
                 ->get(['id', 'nis', 'nama']);
 
             $nilaiMap = collect();
             if ($isiNilaiAda && $siswas->isNotEmpty()) {
-                $nilaiMap = \App\Models\Nilai::where('jenis_ujian_id', $jenisUjian->id)
+                $nilaiMap = Nilai::where('jenis_ujian_id', $jenisUjian->id)
                     ->where('mapel_id', $lembar['mapel']->id)
                     ->whereIn('siswa_id', $siswas->pluck('id'))
                     ->get()
@@ -230,9 +253,9 @@ class NilaiController extends Controller
             return back()->with('error', 'Pilih minimal salah satu filter (Kelas atau Mata Pelajaran) agar file Excel cepat diunduh.');
         }
 
-        $jenisUjian = \App\Models\JenisUjian::findOrFail($request->jenis_ujian_id);
+        $jenisUjian = JenisUjian::findOrFail($request->jenis_ujian_id);
 
-        $queryPembelajaran = \Illuminate\Support\Facades\DB::table('pembelajarans');
+        $queryPembelajaran = DB::table('pembelajarans');
 
         if ($request->filled('kelas_id')) {
             $queryPembelajaran->where('kelas_id', $request->kelas_id);
@@ -249,8 +272,8 @@ class NilaiController extends Controller
         $daftarTarget = collect();
 
         if ($relasi->isNotEmpty()) {
-            $kelasMap = \App\Models\Kelas::whereIn('id', $relasi->pluck('kelas_id'))->get()->keyBy('id');
-            $mapelMap = \App\Models\Mapel::whereIn('id', $relasi->pluck('mapel_id'))->get()->keyBy('id');
+            $kelasMap = Kelas::whereIn('id', $relasi->pluck('kelas_id'))->get()->keyBy('id');
+            $mapelMap = Mapel::whereIn('id', $relasi->pluck('mapel_id'))->get()->keyBy('id');
             $guruMap  = \App\Models\Guru::whereIn('id', $relasi->pluck('guru_id')->filter())->get()->keyBy('id');
 
             foreach ($relasi as $item) {
@@ -268,8 +291,8 @@ class NilaiController extends Controller
             }
         } elseif ($request->filled('kelas_id') && $request->filled('mapel_id')) {
             $daftarTarget->push([
-                'kelas' => \App\Models\Kelas::findOrFail($request->kelas_id),
-                'mapel' => \App\Models\Mapel::findOrFail($request->mapel_id),
+                'kelas' => Kelas::findOrFail($request->kelas_id),
+                'mapel' => Mapel::findOrFail($request->mapel_id),
                 'guru'  => null,
             ]);
         }
@@ -285,29 +308,75 @@ class NilaiController extends Controller
 
         // Ambil seluruh siswa yang dibutuhkan dalam 1 KALI QUERY saja (anti N+1)
         $kelasIds     = $daftarTarget->pluck('kelas.id')->unique()->values();
-        $siswaByKelas = \App\Models\Siswa::whereIn('kelas_id', $kelasIds)
+        $siswaByKelas = Siswa::whereIn('kelas_id', $kelasIds)
             ->select('id', 'kelas_id', 'nis', 'nama')
             ->orderBy('nama', 'asc')
             ->get()
             ->groupBy('kelas_id');
 
-        $slugJenis = \Illuminate\Support\Str::slug($jenisUjian->nama_jenis, '_');
+        $slugJenis = Str::slug($jenisUjian->nama_jenis, '_');
         if ($daftarTarget->count() === 1) {
             $satu      = $daftarTarget->first();
-            $slugKelas = \Illuminate\Support\Str::slug($satu['kelas']->nama_kelas, '_');
-            $slugMapel = \Illuminate\Support\Str::slug($satu['mapel']->nama_mapel, '_');
+            $slugKelas = Str::slug($satu['kelas']->nama_kelas, '_');
+            $slugMapel = Str::slug($satu['mapel']->nama_mapel, '_');
             $namaFile  = "Format_Kosong_Nilai_{$slugJenis}_{$slugKelas}_{$slugMapel}.xlsx";
         } elseif ($request->filled('kelas_id')) {
-            $slugKelas = \Illuminate\Support\Str::slug($daftarTarget->first()['kelas']->nama_kelas, '_');
+            $slugKelas = Str::slug($daftarTarget->first()['kelas']->nama_kelas, '_');
             $namaFile  = "Format_Kosong_Nilai_{$slugJenis}_{$slugKelas}_Semua_Mapel.xlsx";
         } else {
-            $slugMapel = \Illuminate\Support\Str::slug($daftarTarget->first()['mapel']->nama_mapel, '_');
+            $slugMapel = Str::slug($daftarTarget->first()['mapel']->nama_mapel, '_');
             $namaFile  = "Format_Kosong_Nilai_{$slugJenis}_{$slugMapel}_Semua_Kelas.xlsx";
         }
 
-        return \Maatwebsite\Excel\Facades\Excel::download(
+        return Excel::download(
             new \App\Exports\FormatNilaiAdminExport($jenisUjian, $daftarTarget, $siswaByKelas, $request->jenis_sts),
             $namaFile
         );
+    }
+
+    private function susunPayloadNilai(Request $request): array
+    {
+        $payload = [
+            'sumatif_1'   => $request->filled('sumatif_1') ? (float) $request->sumatif_1 : 0,
+            'sumatif_2'   => $request->filled('sumatif_2') ? (float) $request->sumatif_2 : 0,
+            'sumatif_3'   => $request->filled('sumatif_3') ? (float) $request->sumatif_3 : 0,
+            'nilai_ujian' => $request->filled('nilai_ujian') ? (float) $request->nilai_ujian : 0,
+            'nilai_akhir' => $this->hitungNilaiAkhirAdmin($request),
+        ];
+
+        if (Schema::hasColumn('nilais', 'nilai_sts')) {
+            $payload['nilai_sts'] = $request->filled('nilai_sts') ? (float) $request->nilai_sts : null;
+        }
+        if (Schema::hasColumn('nilais', 'deskripsi_tercapai')) {
+            $payload['deskripsi_tercapai'] = $request->deskripsi_tercapai;
+        }
+        if (Schema::hasColumn('nilais', 'deskripsi_peningkatan')) {
+            $payload['deskripsi_peningkatan'] = $request->deskripsi_peningkatan;
+        }
+
+        return $payload;
+    }
+
+    private function hitungNilaiAkhirAdmin(Request $request): int
+    {
+        $s1    = (float) ($request->sumatif_1 ?? 0);
+        $s2    = (float) ($request->sumatif_2 ?? 0);
+        $s3    = (float) ($request->sumatif_3 ?? 0);
+        $ujian = (float) ($request->nilai_ujian ?? 0);
+
+        $jenis     = JenisUjian::find($request->jenis_ujian_id);
+        $namaJenis = strtolower($jenis->nama_jenis ?? '');
+
+        if (strpos($namaJenis, 'tengah semester') !== false) {
+            return (int) round($ujian);
+        }
+
+        if ($request->filled('nilai_sts')) {
+            $sts = (float) $request->nilai_sts;
+            return (int) round(($s1 + $s2 + $s3 + $sts + $ujian) / 5);
+        }
+
+        $rataSumatif = ($s1 + $s2 + $s3) / 3;
+        return (int) round(($rataSumatif + $ujian) / 2);
     }
 }

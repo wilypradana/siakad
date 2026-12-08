@@ -9,12 +9,16 @@
 <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-3">
     <div>
         <h2 class="mb-0 fw-bold">Manajemen Mata Pelajaran</h2>
-        <p class="text-muted mb-0">Kelola daftar mata pelajaran, kelompok, dan alokasi jurusan.</p>
+        <p class="text-muted mb-0">Kelola daftar mata pelajaran, kelompok, alokasi jurusan, dan standar KKM.</p>
     </div>
     
-    <div class="d-flex gap-2">
+    <div class="d-flex flex-wrap gap-2">
         <button class="btn btn-primary shadow-sm fw-bold" data-bs-toggle="modal" data-bs-target="#modalTambahMapel">
             <i class="fas fa-plus me-1"></i> Tambah Mapel
+        </button>
+
+        <button class="btn btn-outline-primary bg-white shadow-sm fw-bold" data-bs-toggle="modal" data-bs-target="#modalKkmMassal">
+            <i class="fas fa-bullseye me-1"></i> Set KKM Massal
         </button>
         
         <button class="btn btn-success shadow-sm fw-bold" data-bs-toggle="modal" data-bs-target="#modalImportMapel">
@@ -30,6 +34,13 @@
     </div>
 @endif
 
+@if(session('error'))
+    <div class="alert alert-danger alert-dismissible fade show border-0 shadow-sm" style="border-radius: 10px;">
+        <i class="fas fa-exclamation-triangle me-2"></i>{{ session('error') }}
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    </div>
+@endif
+
 <div class="card border-0 shadow-sm" style="border-radius: 12px; overflow: hidden;">
     <div class="card-body p-4">
         <div class="table-responsive">
@@ -41,6 +52,7 @@
                         <th class="py-3">Nama Mata Pelajaran</th>
                         <th class="py-3">Kelompok</th>
                         <th class="py-3">Jurusan</th>
+                        <th class="text-center py-3" width="10%">KKM</th>
                         <th class="text-center py-3" width="15%">Aksi</th>
                     </tr>
                 </thead>
@@ -50,12 +62,14 @@
                         <td class="text-center text-muted fw-bold">{{ $index + 1 }}</td>
                         <td><span class="fw-bold text-primary">{{ $mapel->kode_mapel }}</span></td>
                         <td class="fw-semibold">{{ $mapel->nama_mapel }}</td>
-                        <td>
-                            {{$mapel->kelompok}}
-                            
-                        </td>
+                        <td>{{ $mapel->kelompok }}</td>
                         <td>
                             <span class="badge bg-secondary">{{ $mapel->jurusan_mapel ?? 'UMUM' }}</span>
+                        </td>
+                        <td class="text-center">
+                            <span class="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25 px-3 py-1.5 fw-bold">
+                                {{ $mapel->kkm ?? 75 }}
+                            </span>
                         </td>
                         <td class="text-center">
                             <div class="btn-group btn-group-sm shadow-sm">
@@ -89,18 +103,22 @@
                                             <label class="fw-bold mb-1">Nama Mata Pelajaran</label>
                                             <input type="text" name="nama_mapel" class="form-control" value="{{ $mapel->nama_mapel }}" required>
                                         </div>
-                                        <div class="row">
-                                            <div class="col-6 mb-3">
-                                                <label class="fw-bold mb-1">Kelompok Mapel</label>
+                                        <div class="row g-2">
+                                            <div class="col-4 mb-3">
+                                                <label class="fw-bold mb-1">Kelompok</label>
                                                 <select name="kelompok" class="form-select" required>
                                                     <option value="Umum" {{ strtolower($mapel->kelompok) == 'umum' ? 'selected' : '' }}>Umum</option>
                                                     <option value="Kejuruan" {{ strtolower($mapel->kelompok) == 'kejuruan' ? 'selected' : '' }}>Kejuruan / Pilihan</option>
                                                     <option value="Mulok" {{ strtolower($mapel->kelompok) == 'mulok' ? 'selected' : '' }}>Muatan Lokal</option>
                                                 </select>
                                             </div>
-                                            <div class="col-6 mb-3">
-                                                <label class="fw-bold mb-1">Kategori Jurusan</label>
+                                            <div class="col-4 mb-3">
+                                                <label class="fw-bold mb-1">Jurusan</label>
                                                 <input type="text" name="jurusan_mapel" class="form-control text-uppercase" value="{{ $mapel->jurusan_mapel ?? 'UMUM' }}" required>
+                                            </div>
+                                            <div class="col-4 mb-3">
+                                                <label class="fw-bold mb-1">KKM</label>
+                                                <input type="number" name="kkm" class="form-control text-center fw-bold" min="0" max="100" value="{{ $mapel->kkm ?? 75 }}" required>
                                             </div>
                                         </div>
                                     </div>
@@ -162,18 +180,22 @@
                         <label class="fw-bold mb-1">Nama Mata Pelajaran</label>
                         <input type="text" name="nama_mapel" class="form-control" placeholder="Contoh: Pemrograman Web" required>
                     </div>
-                    <div class="row">
-                        <div class="col-6 mb-3">
-                            <label class="fw-bold mb-1">Kelompok Mapel</label>
+                    <div class="row g-2">
+                        <div class="col-4 mb-3">
+                            <label class="fw-bold mb-1">Kelompok</label>
                             <select name="kelompok" class="form-select" required>
                                 <option value="Umum">Umum</option>
                                 <option value="Kejuruan">Kejuruan / Pilihan</option>
-                                <option value="Mulok">Muatana Lokal</option>
+                                <option value="Mulok">Muatan Lokal</option>
                             </select>
                         </div>
-                        <div class="col-6 mb-3">
-                            <label class="fw-bold mb-1">Kategori Jurusan</label>
-                            <input type="text" name="jurusan_mapel" class="form-control text-uppercase" placeholder="Contoh: TKJ, AKL, UMUM" required>
+                        <div class="col-4 mb-3">
+                            <label class="fw-bold mb-1">Jurusan</label>
+                            <input type="text" name="jurusan_mapel" class="form-control text-uppercase" placeholder="TKJ, AKL, UMUM" required>
+                        </div>
+                        <div class="col-4 mb-3">
+                            <label class="fw-bold mb-1">KKM</label>
+                            <input type="number" name="kkm" class="form-control text-center fw-bold" min="0" max="100" value="75" required>
                         </div>
                     </div>
                 </div>
@@ -186,9 +208,43 @@
     </div>
 </div>
 
+<!-- Modal Set KKM Massal -->
+<div class="modal fade" id="modalKkmMassal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow" style="border-radius: 12px;">
+            <div class="modal-header bg-primary text-white border-0">
+                <h5 class="modal-title fw-bold"><i class="fas fa-bullseye me-2"></i>Set KKM Massal (Kurikulum)</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form action="{{ route('admin.mapel.kkm_massal') }}" method="POST">
+                @csrf
+                <div class="modal-body p-4">
+                    <div class="mb-3">
+                        <label class="fw-bold mb-1">Target Kelompok Mata Pelajaran</label>
+                        <select name="kelompok" class="form-select">
+                            <option value="SEMUA">Semua Mata Pelajaran</option>
+                            <option value="Umum">Kelompok Umum</option>
+                            <option value="Kejuruan">Kelompok Kejuruan / Pilihan</option>
+                            <option value="Mulok">Muatan Lokal (Mulok)</option>
+                        </select>
+                    </div>
+                    <div class="mb-2">
+                        <label class="fw-bold mb-1">Nilai KKM Baru (0–100)</label>
+                        <input type="number" name="kkm" class="form-control form-control-lg text-center fw-bold text-primary" min="0" max="100" value="75" required>
+                    </div>
+                    <div class="form-text">Perubahan ini akan langsung memperbarui batas ketuntasan pada halaman Input Nilai seluruh guru terkait.</div>
+                </div>
+                <div class="modal-footer bg-light border-0">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-primary fw-bold">Terapkan KKM</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
 <!-- Modal Import Mapel -->
 <div class="modal fade" id="modalImportMapel" tabindex="-1">
-    <!-- (Biarkan kode modal import seperti aslinya atau sesuaikan desainnya, tidak perlu diubah logikanya) -->
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content border-0 shadow">
             <div class="modal-header bg-success text-white border-0">
@@ -201,7 +257,7 @@
                     <div class="alert alert-info small rounded-3">
                         <strong>Aturan File:</strong><br>
                         1. Gunakan file Excel dan Save As menjadi format <strong>CSV (Comma Delimited)</strong>.<br>
-                        2. Kolom A = Nama Mata Pelajaran.
+                        2. Kolom A = Nama Mata Pelajaran, Kolom B (opsional) = KKM (otomatis 75 jika kosong).
                     </div>
                     <label class="fw-bold mb-1">Pilih File CSV (.csv)</label>
                     <input type="file" name="file" class="form-control" accept=".csv" required>
@@ -235,7 +291,7 @@ $(document).ready(function() {
         },
         "pageLength": 25,
         "columnDefs": [
-            { "orderable": false, "targets": [0, 5] } 
+            { "orderable": false, "targets": [0, 6] } 
         ]
     });
 });

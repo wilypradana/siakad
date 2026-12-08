@@ -249,4 +249,27 @@ class PortalGuruController extends Controller
 
         return back()->with('success', 'Absensi tanggal ' . $request->tanggal . ' berhasil disimpan!');
     }
+    public function updateKkmMapel(Request $request, $mapel_id)
+    {
+        $request->validate([
+            'kkm' => 'required|integer|min:0|max:100',
+        ]);
+
+        if (!Schema::hasColumn('mapels', 'kkm')) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Kolom kkm belum ditambahkan pada tabel mapels di database.',
+            ], 500);
+        }
+
+        $mapel = Mapel::findOrFail($mapel_id);
+        $mapel->kkm = (int) $request->kkm;
+        $mapel->save();
+
+        return response()->json([
+            'success' => true,
+            'kkm'     => $mapel->kkm,
+            'message' => "KKM {$mapel->nama_mapel} berhasil disimpan menjadi {$mapel->kkm}.",
+        ]);
+    }
 }

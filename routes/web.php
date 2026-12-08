@@ -49,6 +49,8 @@ Route::middleware(['auth', 'role:admin'])->prefix('admin')->group(function () {
     Route::put('/mapel/{id}', [MapelController::class, 'update'])->name('admin.mapel.update');
     Route::delete('/mapel/{id}', [MapelController::class, 'destroy'])->name('admin.mapel.destroy');
     Route::post('/mapel/import', [MapelController::class, 'import'])->name('mapel.import');
+    Route::post('/mapel/kkm-massal', [MapelController::class, 'updateKkmMassal'])->name('admin.mapel.kkm_massal');
+    
     
     // Kelas
     Route::get('/kelas', [KelasController::class, 'index'])->name('admin.kelas.index');
@@ -173,6 +175,7 @@ Route::middleware(['auth', 'role:admin,guru'])->group(function () {
         Route::get('/absensi/{kelas_id}/{mapel_id}', [PortalGuruController::class, 'inputAbsensi'])->name('guru.absensi');
         Route::post('/absensi/simpan/{kelas_id}/{mapel_id}', [PortalGuruController::class, 'simpanAbsensi'])->name('guru.simpan_absensi');
         Route::get('/download-format-nilai', [GuruController::class, 'downloadFormatNilai'])->name('guru.nilai.download_format');
+        Route::post('/mapel/{mapel_id}/update-kkm', [PortalGuruController::class, 'updateKkmMapel'])->name('guru.mapel.update_kkm');
         });
 
     Route::prefix('wali-kelas')->group(function () {
