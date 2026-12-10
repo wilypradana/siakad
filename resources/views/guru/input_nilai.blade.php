@@ -57,6 +57,25 @@
         background:#eff6ff; border-radius:12px; padding:10px 14px;
         font-size:.83rem; color:#1e3a8a;
     }
+    /* ---------- PASTE EXCEL & NOTEPAD ---------- */
+    .inv-num.paste-active,
+    .inv-desc.paste-active {
+        outline: 2px solid #2563eb !important;
+        outline-offset: -2px;
+        background: #eff6ff !important;
+    }
+    .inv-num.paste-success,
+    .inv-desc.paste-success {
+        background: #d1fae5 !important;
+        border-color: #10b981 !important;
+        transition: background .6s;
+    }
+    .inv-num.paste-warn,
+    .inv-desc.paste-warn {
+        background: #fef3c7 !important;
+        border-color: #f59e0b !important;
+        transition: background .8s;
+    }
 
     /* ---------- GENERATOR (details) ---------- */
     .inv-gen summary {
@@ -504,6 +523,235 @@
 let KKM = {{ $kkm }};
 const formNilai = document.getElementById('formInputNilai');
 let adaPerubahan = false;
+let selAktifPaste = null;
+let riwayatPaste = [];
+
+const selectorPaste = '.nilai-input, .desc-input';
+
+/* ---------- Tandai Sel Fokus untuk Paste ---------- */
+document.addEventListener('focusin', function (e) {
+    if (e.target.matches(selectorPaste)) {
+        if (selAktifPaste) selAktifPaste.classList.remove('paste-active');
+        selAktifPaste = e.target;
+        selAktifPaste.classList.add('paste-active');
+    }
+});
+
+document.addEventListener('focusout', function (e) {
+    if (e.target.matches(selectorPaste)) {
+        e.target.classList.remove('paste-active');
+    }
+});
+
+/* ---------- Parser Clipboard Excel & Notepad ---------- */
+function parseClipboardGrid(rawText) {
+    const teks = rawText.replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(/\n+$/, '');
+    if (!teks) return [];
+
+    // Jika mengandung Tab (\t), parse sebagai TSV Excel (termasuk sel multi-baris dalam tanda kutip)
+    if (teks.includes('\t')) {
+        const rows = [];
+        let row = [];
+        let cell = '';
+        let inQuotes = false;
+
+        for (let i = 0; i < teks.length; i++) {
+            const ch = teks[i];
+            const next = teks[i + 1];
+
+            if (inQuotes) {
+                if (ch === '"' && next === '"') {
+                    cell += '"';
+                    i++;
+                } else if (ch === '"') {
+                    inQuotes = false;
+                } else {
+                    cell += ch;
+                }
+            } else {
+                if (ch === '"') {
+                    inQuotes = true;
+                } else if (ch === '\t') {
+                    row.push(cell);
+                    cell = '';
+                } else if (ch === '\n') {
+                    row.push(cell);
+                    rows.push(row);
+                    row = [];
+                    cell = '';
+                } else {
+                    cell += ch;
+                }
+            }
+        }
+        row.push(cell);
+        rows.push(row);
+        return rows;
+    }
+
+    // Jika dari Notepad (tanpa Tab): pisahkan per baris lalu deteksi pemisah kolom
+    return teks.split('\n').map(line => {
+        const trimmed = line.trim();
+        if (trimmed === '') return [''];
+
+        if (trimmed.includes(';')) {
+            return trimmed.split(';').map(s => s.trim());
+        }
+        if (trimmed.includes('|')) {
+            return trimmed.split('|').map(s => s.trim());
+        }
+
+        // Jika baris di Notepad berisi deretan angka dipisah spasi (contoh: "80 85 90")
+        const tokens = trimmed.split(/\s+/);
+        if (tokens.length > 1 && tokens.every(t => t === '-' || Number.isFinite(Number(t.replace(',', '.'))))) {
+            return tokens;
+        }
+
+        return [trimmed];
+    });
+}
+
+function isBarisHeader(rowCells) {
+    const nonEmpty = rowCells.map(c => c.trim()).filter(c => c !== '' && c !== '-');
+    if (nonEmpty.length === 0) return false;
+    // Dianggap header jika tidak ada satu pun sel yang berupa angka valid
+    return nonEmpty.every(c => !Number.isFinite(Number(c.replace(',', '.'))));
+}
+
+/* ---------- Event Paste Excel / Notepad ---------- */
+document.addEventListener('paste', function (e) {
+    const target = e.target;
+    if (!target.matches(selectorPaste)) return;
+
+    const clipboard = e.clipboardData || window.clipboardData;
+    if (!clipboard) return;
+
+    const teks = clipboard.getData('text/plain');
+    if (!teks) return;
+
+    const barisData = parseClipboardGrid(teks);
+    if (barisData.length === 0) return;
+
+    // Jika hanya 1 sel tunggal tanpa baris baru/tab, tangani normalisasi koma desimal saja
+    if (barisData.length === 1 && barisData[0].length === 1 && !/[\t\r\n]/.test(teks)) {
+        if (target.classList.contains('nilai-input')) {
+            const bersih = barisData[0][0].trim().replace(',', '.');
+            const angka = Number(bersih);
+            if (Number.isFinite(angka) && angka >= 0 && angka <= 100) {
+                e.preventDefault();
+                target.value = Math.round(angka * 100) / 100;
+                target.dispatchEvent(new Event('input', { bubbles: true }));
+                target.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+        }
+        return;
+    }
+
+    e.preventDefault();
+
+    // Lewati baris pertama otomatis jika yang ter-copy ikut membawa judul kolom (misal: "TP 1")
+    let headerDilewati = 0;
+    if (target.classList.contains('nilai-input') && barisData.length > 1 && isBarisHeader(barisData[0])) {
+        barisData.shift();
+        headerDilewati = 1;
+    }
+
+    const rowAwal = target.closest('.baris-siswa');
+    if (!rowAwal) return;
+
+    // Hanya proses baris siswa yang sedang tampil (aman saat fitur Cari Siswa aktif)
+    const semuaBaris = Array.from(document.querySelectorAll('.baris-siswa'))
+        .filter(r => r.style.display !== 'none');
+
+    const indexBaris = semuaBaris.indexOf(rowAwal);
+    if (indexBaris < 0) return;
+
+    const semuaInputAwal = Array.from(rowAwal.querySelectorAll(selectorPaste));
+    const kolomAwal = semuaInputAwal.indexOf(target);
+    if (kolomAwal < 0) return;
+
+    const snapshotUndo = [];
+    let berhasil = 0;
+    let dilewati = 0;
+
+    barisData.forEach((dataBaris, i) => {
+        const row = semuaBaris[indexBaris + i];
+        if (!row) {
+            dilewati += dataBaris.filter(v => v.trim() !== '').length;
+            return;
+        }
+
+        const inputBaris = Array.from(row.querySelectorAll(selectorPaste));
+
+        dataBaris.forEach((nilaiRaw, j) => {
+            const input = inputBaris[kolomAwal + j];
+            const value = nilaiRaw.replace(/\u00A0/g, ' ').trim();
+
+            // Abaikan sel kosong atau tanda strip "-" agar tidak menimpa data yang sudah ada
+            if (value === '' || value === '-' || value === '—') return;
+
+            if (!input || input.disabled || input.readOnly) {
+                dilewati++;
+                return;
+            }
+
+            if (input.classList.contains('nilai-input')) {
+                const angka = Number(value.replace(',', '.'));
+                if (!Number.isFinite(angka) || angka < 0 || angka > 100) {
+                    input.classList.add('paste-warn');
+                    setTimeout(() => input.classList.remove('paste-warn'), 1500);
+                    dilewati++;
+                    return;
+                }
+
+                snapshotUndo.push({ input, oldValue: input.value });
+                input.value = Math.round(angka * 100) / 100;
+            } else {
+                snapshotUndo.push({ input, oldValue: input.value });
+                input.value = value;
+            }
+
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+
+            input.classList.add('paste-success');
+            setTimeout(() => input.classList.remove('paste-success'), 1200);
+
+            berhasil++;
+        });
+    });
+
+    if (snapshotUndo.length > 0) {
+        riwayatPaste = snapshotUndo;
+        document.getElementById('btnUndoPaste')?.classList.remove('d-none');
+    }
+
+    setPerubahan(berhasil > 0 || adaPerubahan);
+    updateProgress();
+
+    let info = `Tempel selesai: ${berhasil} sel terisi.`;
+    if (headerDilewati > 0) info += ` (1 baris judul dilewati)`;
+    if (dilewati > 0) info += ` ${dilewati} sel dilewati.`;
+
+    toast(info, berhasil > 0 ? 'ok' : 'warn');
+    target.focus();
+});
+
+function undoPasteTerakhir() {
+    if (!riwayatPaste.length) return;
+
+    riwayatPaste.forEach(({ input, oldValue }) => {
+        input.value = oldValue;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+
+    const jumlah = riwayatPaste.length;
+    riwayatPaste = [];
+    document.getElementById('btnUndoPaste')?.classList.add('d-none');
+    updateProgress();
+    toast(`Paste dibatalkan (${jumlah} sel dikembalikan seperti semula).`, 'warn');
+}
 
 /* ---------- Edit & Simpan KKM Mapel (Inline AJAX) ---------- */
 function bukaEditKkm() {
@@ -528,7 +776,6 @@ function terapkanKkmBaru(kkmBaru) {
     if (legOk) legOk.textContent = KKM;
     if (legLow) legLow.textContent = KKM;
 
-    // Perbarui warna seluruh kolom angka dan badge Nilai Akhir sesuai KKM baru
     document.querySelectorAll('.nilai-input').forEach(warnaiInput);
     document.querySelectorAll('.nilai-akhir-display').forEach(el => {
         const v = parseFloat(el.textContent);
@@ -596,7 +843,7 @@ function toast(pesan, tipe = '') {
     el.className = 'inv-toast-item ' + tipe;
     el.textContent = pesan;
     wadah.appendChild(el);
-    setTimeout(() => el.remove(), 3600);
+    setTimeout(() => el.remove(), 3800);
 }
 
 /* ---------- Status simpan ---------- */
