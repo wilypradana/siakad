@@ -18,7 +18,7 @@
         </button>
 
         <button class="btn btn-outline-primary bg-white shadow-sm fw-bold" data-bs-toggle="modal" data-bs-target="#modalKkmMassal">
-            <i class="fas fa-bullseye me-1"></i> Set KKM Massal
+            <i class="fas fa-bullseye me-1"></i> Setting KKM Massal
         </button>
         
         <button class="btn btn-success shadow-sm fw-bold" data-bs-toggle="modal" data-bs-target="#modalImportMapel">
