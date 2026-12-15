@@ -11,6 +11,7 @@ class Siswa extends Model
 
     // Tambahkan baris sakti ini untuk membuka blokir mass assignment
     protected $fillable = [
+        'user_id',
         'nis',
         'nama',
         'tempat_lahir',

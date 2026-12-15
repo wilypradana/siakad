@@ -404,62 +404,53 @@ class SiswaController extends Controller
         $siswa = $this->getSiswaLogin();
 
         $request->validate([
+            'nama'          => 'required|string|max:255',
             'tempat_lahir'  => 'nullable|string|max:100',
-            'tanggal_lahir' => 'nullable|date|before:today',
-            'no_hp'         => 'nullable|string|max:20',
+            'tanggal_lahir' => 'nullable|date',
+            'no_hp'         => 'nullable|string|max:25',
             'nama_ortu'     => 'nullable|string|max:255',
             'alamat'        => 'nullable|string|max:500',
             'foto'          => 'nullable|image|mimes:jpeg,png,jpg|max:2048',
             'password_baru' => 'nullable|string|min:6|confirmed',
-        ], [
-            'tanggal_lahir.date'      => 'Format tanggal lahir tidak valid.',
-            'tanggal_lahir.before'    => 'Tanggal lahir harus sebelum hari ini.',
-            'foto.image'              => 'File yang diunggah harus berupa gambar.',
-            'foto.mimes'              => 'Format foto harus JPG, JPEG, atau PNG.',
-            'foto.max'                => 'Ukuran foto maksimal 2 MB.',
-            'password_baru.min'       => 'Password baru minimal 6 karakter.',
-            'password_baru.confirmed' => 'Konfirmasi password baru tidak cocok.',
         ]);
 
-        try {
-            $dataUpdate = [
-                'tempat_lahir'  => $request->tempat_lahir ? ucwords(strtolower($request->tempat_lahir)) : null,
-                'tanggal_lahir' => $request->tanggal_lahir ?: null,
-                'no_hp'         => $request->no_hp,
-                'nama_ortu'     => $request->nama_ortu ? strtoupper($request->nama_ortu) : null,
-                'alamat'        => $request->alamat,
-            ];
+        $dataUpdate = [
+            'nama'          => trim($request->nama),
+            'tempat_lahir'  => $request->tempat_lahir,
+            'tanggal_lahir' => $request->tanggal_lahir,
+            'no_hp'         => $request->no_hp,
+            'nama_ortu'     => $request->nama_ortu ? strtoupper(trim($request->nama_ortu)) : null,
+            'alamat'        => $request->alamat,
+        ];
 
-            if ($request->hasFile('foto')) {
-                if (!empty($siswa->foto)) {
-                    $oldClean = preg_replace('#^(public/|storage/)#', '', ltrim($siswa->foto, '/'));
-                    if (Storage::disk('public')->exists($oldClean)) {
-                        Storage::disk('public')->delete($oldClean);
-                    }
-                    if (Storage::disk('public')->exists('siswa/' . $oldClean)) {
-                        Storage::disk('public')->delete('siswa/' . $oldClean);
-                    }
-                    if (is_file(public_path(ltrim($siswa->foto, '/')))) {
-                        @unlink(public_path(ltrim($siswa->foto, '/')));
+        if (Schema::hasColumn('siswas', 'user_id') && empty($siswa->user_id)) {
+            $dataUpdate['user_id'] = $user->id;
+        }
+
+        if ($request->hasFile('foto')) {
+            if ($siswa->foto) {
+                $oldClean = ltrim(str_replace('\\', '/', $siswa->foto), '/');
+                foreach (array_unique([$oldClean, 'siswa/' . $oldClean]) as $oldPath) {
+                    if (Storage::disk('public')->exists($oldPath)) {
+                        Storage::disk('public')->delete($oldPath);
                     }
                 }
-
-                $pathFoto = $request->file('foto')->store('foto_siswa', 'public');
-                $dataUpdate['foto'] = $pathFoto;
             }
+            $dataUpdate['foto'] = $request->file('foto')->store('foto_siswa', 'public');
+        }
 
+        DB::transaction(function () use ($siswa, $user, $dataUpdate, $request) {
             $siswa->update($dataUpdate);
 
+            // Sinkronkan nama & password baru ke tabel users
+            $user->name = $dataUpdate['nama'];
             if ($request->filled('password_baru')) {
-                $user->update([
-                    'password' => Hash::make($request->password_baru),
-                ]);
+                $user->password = Hash::make($request->password_baru);
             }
+            $user->save();
+        });
 
-            return back()->with('success', 'Profil dan foto Anda berhasil diperbarui!');
-        } catch (\Exception $e) {
-            return back()->with('error', 'Terjadi kesalahan saat menyimpan profil: ' . $e->getMessage());
-        }
+        return back()->with('success', 'Profil dan nama lengkap berhasil diperbarui!');
     }
 
     private function getSiswaLogin()

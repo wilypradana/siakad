@@ -108,7 +108,7 @@
 
                         <div class="alert alert-light border small text-muted mb-3">
                             <i class="fas fa-lock text-warning me-1"></i>
-                            <b>NIS</b>, <b>Nama Lengkap</b>, dan <b>Kelas</b> dikunci sesuai data pokok sekolah. Hubungi Tata Usaha / Admin jika terdapat kesalahan penulisan nama.
+                            <b>NIS</b> dan <b>Kelas</b> dikunci sesuai data pokok sekolah. Pastikan penulisan <b>Nama Lengkap</b> sesuai dengan akta kelahiran / ijazah Anda.
                         </div>
 
                         <div class="row g-3">
@@ -118,9 +118,12 @@
                             </div>
 
                             <div class="col-md-8">
-                                <label class="form-label small fw-bold text-secondary">Nama Lengkap</label>
-                                <input type="text" class="form-control bg-light fw-bold" value="{{ $siswa->nama }}" readonly>
+                                <label class="form-label small fw-bold text-dark">Nama Lengkap <span class="text-danger">*</span></label>
+                                <input type="text" name="nama" class="form-control fw-bold"
+                                       value="{{ old('nama', $siswa->nama) }}"
+                                       placeholder="Masukkan nama lengkap sesuai dokumen resmi" required>
                             </div>
+
                             <div class="col-md-6">
                                 <label class="form-label small fw-bold text-dark">Tempat Lahir</label>
                                 <input type="text" name="tempat_lahir" class="form-control"
