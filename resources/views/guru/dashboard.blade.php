@@ -4,10 +4,6 @@
 
 @section('content')
 
-{{-- ============================================================
-    PORTAL GURU — CLEAN CORPORATE DASHBOARD
-============================================================ --}}
-
 <div class="min-vh-100 pb-5">
 
     {{-- ========================================================
@@ -46,7 +42,7 @@
                     </h3>
 
                     <p class="mb-4 text-muted" style="font-size: 0.95rem;">
-                        Kelola ujian, materi e-learning, absen, dan nilai Anda dengan mudah dalam satu ruang kerja terpadu.
+                        Kelola ujian, materi e-learning, absen, dan pantau kelengkapan input nilai Anda dalam satu ruang kerja terpadu.
                     </p>
 
                     <div class="d-flex flex-wrap gap-2">
@@ -108,12 +104,10 @@
     </div>
 
     <div class="row g-3 mb-4">
-        {{-- PORTAL UJIAN (WARNA BIRU KORPORAT) --}}
         <div class="col-xl-6">
             <a href="{{ route('ujian.index') }}" class="text-decoration-none">
                 <div class="h-100 rounded-3 border bg-white shadow-sm p-3.5 position-relative overflow-hidden transition-all"
                     style="border-color: #086aeb !important;">
-                    
                     <div class="d-flex align-items-center">
                         <div class="d-flex align-items-center justify-content-center rounded-3 flex-shrink-0 shadow-sm"
                             style="width:52px; height:52px; background: #f1f3f1; color: #2563eb;">
@@ -134,12 +128,10 @@
             </a>
         </div>
 
-        {{-- PORTAL E-LEARNING (WARNA BIRU KORPORAT) --}}
         <div class="col-xl-6">
             <a href="{{ route('guru.elearning.index') }}" class="text-decoration-none">
                 <div class="h-100 rounded-3 border bg-white shadow-sm p-3.5 position-relative overflow-hidden transition-all"
                     style="border-color: #086aeb !important;">
-                    
                     <div class="d-flex align-items-center">
                         <div class="d-flex align-items-center justify-content-center rounded-3 flex-shrink-0 shadow-sm"
                             style="width:52px; height:52px; background: #eff6ff; color: #2563eb;">
@@ -162,6 +154,48 @@
     </div>
 
     {{-- ========================================================
+        RINGKASAN KELENGKAPAN INPUT NILAI PER JENIS UJIAN
+    ========================================================= --}}
+    @if(!empty($ringkasanJenis) && count($jadwal_mengajar) > 0)
+    <div class="card border shadow-sm rounded-3 mb-4" style="border-color: #e2e8f0 !important;">
+        <div class="card-body p-3">
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                <div class="fw-bold text-dark small">
+                    <i class="fas fa-clipboard-check text-primary me-1"></i> Rekap Kelengkapan Input Nilai per Jenis Ujian
+                </div>
+                <div class="small text-muted" style="font-size: .75rem;">
+                    Klik badge ujian pada tabel di bawah untuk langsung membuka form input nilai ujian tersebut.
+                </div>
+            </div>
+
+            <div class="row g-2">
+                @foreach($ringkasanJenis as $rj)
+                    @php
+                        $semuaBerhasil = $rj['total'] > 0 && $rj['lengkap'] >= $rj['total'];
+                        $adaSebagian   = !$semuaBerhasil && $rj['lengkap'] > 0;
+                    @endphp
+                    <div class="col-md-4">
+                        <div class="d-flex align-items-center justify-content-between rounded-3 border px-3 py-2"
+                             style="background: {{ $semuaBerhasil ? '#ecfdf5' : ($adaSebagian ? '#fffbeb' : '#f8fafc') }};
+                                    border-color: {{ $semuaBerhasil ? '#a7f3d0' : ($adaSebagian ? '#fde68a' : '#e2e8f0') }} !important;">
+                            <div>
+                                <div class="fw-bold text-dark" style="font-size: .83rem;">{{ $rj['nama'] }}</div>
+                                <div class="text-muted" style="font-size: .73rem;">
+                                    {{ $semuaBerhasil ? 'Semua kelas sudah lengkap' : ($rj['total'] - $rj['lengkap']) . ' kelas belum lengkap' }}
+                                </div>
+                            </div>
+                            <span class="badge rounded-pill px-2.5 py-1.5 fw-bold {{ $semuaBerhasil ? 'bg-success' : ($adaSebagian ? 'bg-warning text-dark' : 'bg-secondary') }}">
+                                {{ $rj['lengkap'] }} / {{ $rj['total'] }} Kelas
+                            </span>
+                        </div>
+                    </div>
+                @endforeach
+            </div>
+        </div>
+    </div>
+    @endif
+
+    {{-- ========================================================
         DAFTAR KELAS & PEMBELAJARAN
     ========================================================= --}}
     <div class="d-flex flex-column flex-md-row align-items-md-end justify-content-between gap-2 mb-3">
@@ -170,9 +204,14 @@
                 Pembelajaran
             </div>
             <h5 id="mapel-bawah" class="fw-bold mb-1 text-dark">Kelas & Mata Pelajaran</h5>
-            <p class="text-muted small mb-0">Daftar kelas yang menjadi tanggung jawab mengajar Anda.</p>
+            <p class="text-muted small mb-0">Daftar kelas mengajar beserta status pengisian nilai tiap jenis ujian.</p>
         </div>
         <div class="d-flex align-items-center flex-wrap gap-2">
+            <select id="filterStatusNilaiGuru" class="form-select form-select-sm bg-white shadow-sm rounded-pill px-3" style="width: auto; font-size: .8rem;" onchange="filterBarisMapelGuru(this.value)">
+                <option value="semua">Tampilkan: Semua ({{ count($jadwal_mengajar) }})</option>
+                <option value="belum_lengkap">Belum Lengkap / Kosong</option>
+                <option value="lengkap">Sudah Lengkap Semua Ujian</option>
+            </select>
             <button type="button" class="btn btn-success btn-sm rounded-pill px-3 py-1.5 fw-semibold shadow-sm" data-bs-toggle="modal" data-bs-target="#modalDownloadExcelGuru">
                 <i class="fas fa-file-excel me-1"></i> Download Format Nilai (Excel)
             </button>
@@ -188,15 +227,16 @@
             <table class="table table-hover align-middle mb-0">
                 <thead class="table-light text-secondary" style="border-bottom: 2px solid #e2e8f0; font-size: 0.85rem;">
                     <tr>
-                        <th class="border-0 text-center py-3" width="6%">#</th>
-                        <th class="border-0 py-3" width="42%">Mata Pelajaran</th>
-                        <th class="border-0 py-3" width="22%">Kelas Tujuan</th>
-                        <th class="border-0 text-center py-3" width="30%">Aksi Cepat</th>
+                        <th class="border-0 text-center py-3" width="5%">#</th>
+                        <th class="border-0 py-3" width="30%">Mata Pelajaran</th>
+                        <th class="border-0 py-3" width="15%">Kelas Tujuan</th>
+                        <th class="border-0 py-3" width="28%">Status Nilai per Jenis Ujian</th>
+                        <th class="border-0 text-center py-3" width="22%">Aksi Cepat</th>
                     </tr>
                 </thead>
                 <tbody>
                     @forelse($jadwal_mengajar as $index => $jadwal)
-                        <tr>
+                        <tr class="baris-ajar-guru" data-status-lengkap="{{ $jadwal->semua_jenis_lengkap ? 'lengkap' : 'belum_lengkap' }}">
                             <td class="text-center py-3">
                                 <span class="d-inline-flex align-items-center justify-content-center rounded-circle bg-light text-secondary fw-bold border" style="width:28px;height:28px;font-size:.8rem; border-color: #cbd5e1 !important;">
                                     {{ $index + 1 }}
@@ -209,22 +249,50 @@
                                     </div>
                                     <div>
                                         <div class="fw-bold text-dark" style="font-size: 0.9rem;">{{ $jadwal->mapel->nama_mapel }}</div>
-                                        <small class="text-muted" style="font-size: 0.75rem;"><i class="fas fa-tag me-1" style="font-size: 9px;"></i> Mapel Akademik</small>
+                                        <small class="text-muted" style="font-size: 0.75rem;">
+                                            <i class="fas fa-users me-1" style="font-size: 9px;"></i> {{ $jadwal->total_siswa ?? 0 }} Siswa
+                                        </small>
                                     </div>
                                 </div>
                             </td>
                             <td class="py-3">
                                 <span class="badge rounded-pill border px-2.5 py-1 fw-medium" style="background-color: #eff6ff; color: #1e40af; border-color: #bfdbfe !important;">
-                                    <i class="fas fa-users me-1"></i> {{ $jadwal->kelas->nama_kelas }}
+                                    <i class="fas fa-door-open me-1"></i> {{ $jadwal->kelas->nama_kelas }}
                                 </span>
+                            </td>
+                            <td class="py-3">
+                                <div class="d-flex flex-wrap gap-1.5">
+                                    @foreach($jadwal->status_per_jenis ?? [] as $st)
+                                        @php
+                                            if ($st['status'] === 'lengkap') {
+                                                $bgStyle   = 'background:#d1fae5; color:#065f46; border-color:#6ee7b7;';
+                                                $ikon      = 'fa-check-circle';
+                                                $ketHover  = 'Lengkap (' . $st['terisi'] . '/' . $st['total'] . ' siswa)';
+                                            } elseif ($st['status'] === 'sebagian') {
+                                                $bgStyle   = 'background:#fef3c7; color:#92400e; border-color:#fcd34d;';
+                                                $ikon      = 'fa-adjust';
+                                                $ketHover  = 'Baru sebagian (' . $st['terisi'] . '/' . $st['total'] . ' siswa)';
+                                            } else {
+                                                $bgStyle   = 'background:#f1f5f9; color:#64748b; border-color:#cbd5e1;';
+                                                $ikon      = 'fa-circle';
+                                                $ketHover  = 'Belum diinput (0/' . $st['total'] . ' siswa)';
+                                            }
+                                        @endphp
+                                        <a href="{{ route('guru.input_nilai', ['kelas_id' => $jadwal->kelas_id, 'mapel_id' => $jadwal->mapel_id, 'jenis_ujian_id' => $st['jenis_id']]) }}"
+                                           class="badge text-decoration-none border px-2 py-1.5 fw-semibold"
+                                           style="{{ $bgStyle }} font-size: .73rem;"
+                                           title="{{ $st['nama_jenis'] }}: {{ $ketHover }} — Klik untuk membuka">
+                                            <i class="fas {{ $ikon }} me-1"></i>{{ $st['nama_jenis'] }}
+                                            <span class="opacity-75">({{ $st['terisi'] }}/{{ $st['total'] }})</span>
+                                        </a>
+                                    @endforeach
+                                </div>
                             </td>
                             <td class="text-center py-3">
                                 <div class="d-flex justify-content-center gap-1.5">
-                                    <!-- Tombol Absensi -->
                                     <a href="{{ route('guru.absensi', ['kelas_id' => $jadwal->kelas_id, 'mapel_id' => $jadwal->mapel_id]) }}" class="btn btn-sm btn-outline-success px-2.5 py-1 fw-semibold d-flex align-items-center" style="font-size: 0.8rem;">
                                         <i class="fas fa-user-check me-1"></i> Absensi
                                     </a>
-                                    <!-- Tombol Input Nilai -->
                                     <a href="{{ route('guru.input_nilai', ['kelas_id' => $jadwal->kelas_id, 'mapel_id' => $jadwal->mapel_id]) }}" class="btn btn-sm btn-primary px-2.5 py-1 fw-semibold d-flex align-items-center" style="font-size: 0.8rem;">
                                         <i class="fas fa-edit me-1"></i> Input Nilai
                                     </a>
@@ -233,7 +301,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="4" class="py-5 text-center">
+                            <td colspan="5" class="py-5 text-center">
                                 <div class="mx-auto mb-2 d-flex align-items-center justify-content-center rounded-circle border shadow-sm" style="width:60px; height:60px; background:#f8fafc; color:#94a3b8; border-color: #e2e8f0 !important;">
                                     <i class="fas fa-calendar-times fs-4"></i>
                                 </div>
@@ -274,7 +342,7 @@
 </style>
 
 @php
-    $listJenisGuru = \App\Models\JenisUjian::orderBy('id', 'desc')->get();
+    $listJenisGuru = $data_jenis ?? \App\Models\JenisUjian::orderBy('id', 'desc')->get();
     $listAjarGuru  = collect($jadwal_mengajar ?? [])
         ->filter(fn($j) => isset($j->kelas, $j->mapel))
         ->unique(fn($j) => $j->kelas_id . '|' . $j->mapel_id)
@@ -295,7 +363,7 @@
                     <div class="mb-3">
                         <label class="form-label small fw-bold text-dark">1. Pilih Jenis Ujian <span class="text-danger">*</span></label>
                         <select name="jenis_ujian_id" class="form-select shadow-none" required>
-                            @foreach($listJenisGuru as $ju)
+                            @foreach($listJenisGuru->sortByDesc('id') as $ju)
                                 <option value="{{ $ju->id }}">{{ $ju->nama_jenis }}</option>
                             @endforeach
                         </select>
@@ -341,6 +409,13 @@ function setKelasMapelGuru(val) {
     const parts = val.split('|');
     kInput.value = parts[0] || '';
     mInput.value = parts[1] || '';
+}
+
+function filterBarisMapelGuru(mode) {
+    document.querySelectorAll('.baris-ajar-guru').forEach(row => {
+        const status = row.getAttribute('data-status-lengkap');
+        row.style.display = (mode === 'semua' || status === mode) ? '' : 'none';
+    });
 }
 </script>
 

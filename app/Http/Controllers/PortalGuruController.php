@@ -30,9 +30,98 @@ class PortalGuruController extends Controller
             ->where('guru_id', $guru->id)
             ->select('mapel_id', 'kelas_id')
             ->distinct()
-            ->get();
+            ->get()
+            ->filter(fn($j) => $j->mapel && $j->kelas)
+            ->sortBy([
+                fn($a, $b) => strcmp($a->mapel->nama_mapel, $b->mapel->nama_mapel),
+                fn($a, $b) => strnatcmp($a->kelas->nama_kelas, $b->kelas->nama_kelas),
+            ])
+            ->values();
 
-        return view('guru.dashboard', compact('guru', 'jadwal_mengajar'));
+        $data_jenis = JenisUjian::orderBy('id', 'asc')->get();
+        $kelasIds   = $jadwal_mengajar->pluck('kelas_id')->unique()->values();
+        $mapelIds   = $jadwal_mengajar->pluck('mapel_id')->unique()->values();
+
+        // Hitung total siswa per kelas
+        $siswaPerKelas = $kelasIds->isNotEmpty()
+            ? Siswa::whereIn('kelas_id', $kelasIds)
+                ->selectRaw('kelas_id, COUNT(*) as total')
+                ->groupBy('kelas_id')
+                ->pluck('total', 'kelas_id')
+            : collect();
+
+        // Hitung jumlah siswa yang nilainya sudah terisi per (kelas, mapel, jenis_ujian)
+        $rekapTerisiMap = [];
+        if ($kelasIds->isNotEmpty() && $mapelIds->isNotEmpty()) {
+            $hasColSts = Schema::hasColumn('nilais', 'nilai_sts');
+            $kondisiTerisi = $hasColSts
+                ? '(nilais.sumatif_1 > 0 OR nilais.sumatif_2 > 0 OR nilais.sumatif_3 > 0 OR COALESCE(nilais.nilai_sts, 0) > 0 OR nilais.nilai_ujian > 0 OR nilais.nilai_akhir > 0)'
+                : '(nilais.sumatif_1 > 0 OR nilais.sumatif_2 > 0 OR nilais.sumatif_3 > 0 OR nilais.nilai_ujian > 0 OR nilais.nilai_akhir > 0)';
+
+            $rows = DB::table('nilais')
+                ->join('siswas', 'nilais.siswa_id', '=', 'siswas.id')
+                ->whereIn('siswas.kelas_id', $kelasIds)
+                ->whereIn('nilais.mapel_id', $mapelIds)
+                ->whereRaw($kondisiTerisi)
+                ->selectRaw('siswas.kelas_id, nilais.mapel_id, nilais.jenis_ujian_id, COUNT(DISTINCT nilais.siswa_id) as terisi')
+                ->groupBy('siswas.kelas_id', 'nilais.mapel_id', 'nilais.jenis_ujian_id')
+                ->get();
+
+            foreach ($rows as $r) {
+                $rekapTerisiMap["{$r->kelas_id}_{$r->mapel_id}_{$r->jenis_ujian_id}"] = (int) $r->terisi;
+            }
+        }
+
+        // Susun status per baris & ringkasan kelengkapan per jenis ujian
+        $ringkasanJenis = [];
+        foreach ($data_jenis as $ju) {
+            $ringkasanJenis[$ju->id] = [
+                'id'      => $ju->id,
+                'nama'    => $ju->nama_jenis,
+                'lengkap' => 0,
+                'total'   => $jadwal_mengajar->count(),
+            ];
+        }
+
+        foreach ($jadwal_mengajar as $jadwal) {
+            $totalSiswa = (int) ($siswaPerKelas[$jadwal->kelas_id] ?? 0);
+            $statusPerJenis = [];
+            $semuaJenisLengkap = $data_jenis->isNotEmpty();
+
+            foreach ($data_jenis as $ju) {
+                $terisi = $rekapTerisiMap["{$jadwal->kelas_id}_{$jadwal->mapel_id}_{$ju->id}"] ?? 0;
+
+                if ($totalSiswa > 0 && $terisi >= $totalSiswa) {
+                    $status = 'lengkap';
+                    $ringkasanJenis[$ju->id]['lengkap']++;
+                } elseif ($terisi > 0) {
+                    $status = 'sebagian';
+                    $semuaJenisLengkap = false;
+                } else {
+                    $status = 'kosong';
+                    $semuaJenisLengkap = false;
+                }
+
+                $statusPerJenis[] = [
+                    'jenis_id'   => $ju->id,
+                    'nama_jenis' => $ju->nama_jenis,
+                    'terisi'     => $terisi,
+                    'total'      => $totalSiswa,
+                    'status'     => $status,
+                ];
+            }
+
+            $jadwal->total_siswa         = $totalSiswa;
+            $jadwal->status_per_jenis    = $statusPerJenis;
+            $jadwal->semua_jenis_lengkap = $semuaJenisLengkap;
+        }
+
+        return view('guru.dashboard', compact(
+            'guru',
+            'jadwal_mengajar',
+            'data_jenis',
+            'ringkasanJenis'
+        ));
     }
 
     public function inputNilai(Request $request, $kelas_id, $mapel_id)
