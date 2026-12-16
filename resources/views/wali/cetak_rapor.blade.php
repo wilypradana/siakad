@@ -54,6 +54,20 @@
     .halaman-2 { break-before: page; page-break-before: always; border-top: 2px dashed #94a3b8; margin-top: 24px !important; padding-top: 18px; }
     .halaman-2 .signature-section { margin-top: 2em !important; }
 
+    /* Judul bagian & identitas siswa: ukuran tetap supaya tetap terbaca (tidak ikut mengecil) */
+    .page-break > .row.small.mb-4 { font-size: 12px !important; }
+    .page-break > .mb-4 h6 { font-size: 13px !important; }
+    h6 { break-after: avoid; page-break-after: avoid; }
+
+    /* Tabel nilai boleh berlanjut ke halaman berikutnya: header diulang, baris tidak terpotong */
+    .table-rapor thead { display: table-header-group; }
+    .table-rapor tr { break-inside: avoid; page-break-inside: avoid; }
+
+    /* Mode gabung: tabel A terlalu panjang -> mengalir ke halaman 2, bagian B-E menyusul di bawahnya */
+    .halaman-1.gabung { break-after: auto !important; page-break-after: auto !important; break-inside: auto !important; page-break-inside: auto !important; margin-bottom: 0 !important; }
+    .halaman-2.gabung { break-before: auto !important; page-break-before: auto !important; break-inside: auto !important; page-break-inside: auto !important; border-top: 0 !important; margin-top: 0 !important; padding-top: 0 !important; }
+    .halaman-2.gabung .mini-kop { display: none; }
+
     @media print {
         @page { size: A4 portrait; margin: 8mm; }
         html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }
@@ -346,17 +360,41 @@
     </div>
 
    <script>
-    // Setiap halaman (1 dan 2) dipas sendiri-sendiri ke satu lembar A4
+    // Halaman 1 & 2 dipas bersama: huruf dijaga terbaca; mode 'gabung' bila tabel nilai terlalu panjang
+    const MAKS_TINGGI = (281 * 96 / 25.4) - 8;
+
+    function fitSatu(el, maks, min) {
+        for (let fs = maks; fs >= min; fs -= 0.25) {
+            el.style.setProperty('--fs', fs + 'px');
+            if (el.scrollHeight <= MAKS_TINGGI) return true;
+        }
+        return false;
+    }
+
     function fitSatuHalaman() {
-        const maxTinggi = (281 * 96 / 25.4) - 8;
-        document.querySelectorAll('.page-break').forEach(halaman => {
-            const maks = halaman.classList.contains('halaman-2') ? 13
-                       : (halaman.classList.contains('halaman-1') ? 14 : 16);
-            for (let fs = maks; fs >= 7; fs -= 0.25) {
-                halaman.style.setProperty('--fs', fs + 'px');
-                if (halaman.scrollHeight <= maxTinggi) break;
+        document.querySelectorAll('.halaman-1').forEach(p1 => {
+            const p2 = p1.nextElementSibling;
+            if (!p2 || !p2.classList.contains('halaman-2')) return;
+            p1.classList.remove('gabung'); p2.classList.remove('gabung');
+
+            // Halaman 2 (B-E + tanda tangan) dipas sendiri
+            fitSatu(p2, 13, 7);
+
+            // Coba: halaman 1 hanya berisi tabel A dengan huruf yang terbaca (min 11px)
+            if (fitSatu(p1, 14, 11)) return;
+
+            // Mapel banyak / capaian panjang: tabel A mengalir ke halaman 2, B-E menyusul di bawahnya.
+            // Huruf dijaga tetap terbaca (min 10.5px), mengecil hanya jika total > 2 halaman.
+            p1.classList.add('gabung'); p2.classList.add('gabung');
+            for (let fs = 12; fs >= 10.5; fs -= 0.25) {
+                p1.style.setProperty('--fs', fs + 'px');
+                p2.style.setProperty('--fs', fs + 'px');
+                if (p1.scrollHeight + p2.scrollHeight <= 2 * MAKS_TINGGI - 140) break;
             }
         });
+
+        // Rapor tanpa halaman 2 (STS): tetap satu halaman
+        document.querySelectorAll('.page-break:not(.halaman-1):not(.halaman-2)').forEach(el => fitSatu(el, 16, 7));
     }
     window.addEventListener('beforeprint', fitSatuHalaman);
     window.addEventListener('load', fitSatuHalaman);
