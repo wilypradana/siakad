@@ -47,6 +47,11 @@
 
     .editable-date { border-bottom: 1px dashed #000; padding: 0 4px; cursor: pointer; background-color: #fff9db; }
 
+    /* ===== HALAMAN 2 (B-E + tanda tangan) ===== */
+    .mini-kop { border-bottom: 1.5px solid #000; padding-bottom: 0.3em; margin-bottom: 0.9em; font-size: 1em; }
+    .halaman-2 { break-before: page; page-break-before: always; border-top: 2px dashed #94a3b8; margin-top: 24px !important; padding-top: 18px; }
+    .halaman-2 .signature-section { margin-top: 2em !important; }
+
     @media print {
         @page { size: A4 portrait; margin: 8mm; }
         html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }
@@ -54,6 +59,7 @@
         .page-break { margin: 0 auto !important; }
         .table-rapor, .table-kehadiran, .bg-group { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
         .editable-date { border: none !important; background: transparent !important; }
+        .halaman-2 { border-top: 0 !important; margin-top: 0 !important; padding-top: 0 !important; }
     }
 </style>
 </head>
@@ -71,6 +77,8 @@
         $is_sts_rapor = strpos($nama_jenis_lower, 'tengah semester') !== false || strpos($nama_jenis_lower, 'sts') !== false;
         $is_sas_rapor = strpos($nama_jenis_lower, 'akhir semester') !== false || strpos($nama_jenis_lower, 'sas') !== false;
         $is_sat_rapor = strpos($nama_jenis_lower, 'akhir tahun') !== false || strpos($nama_jenis_lower, 'sat') !== false;
+        // B-E & tanda tangan dipindah ke halaman 2 untuk SAS/SAT
+        $pisah = $is_sas_rapor || $is_sat_rapor;
 
         // PENENTU LOGO OTOMATIS BERDASARKAN JENJANG
         $logo_sekolah = $is_sma ? asset('images/logo-sma.png') : asset('images/logo-smk.png');
@@ -85,7 +93,7 @@
         <button onclick="window.close()" class="btn btn-danger">Tutup</button>
     </div>
 
-    <div class="page-break">
+    <div class="page-break {{ $pisah ? 'halaman-1' : '' }}">
         <div class="mb-3">
             <div class="d-flex align-items-center justify-content-between px-2">
                 <!-- Logo Kiri: Dinas Pendidikan -->
@@ -217,6 +225,16 @@
     </table>
     </div>
 
+    @if($pisah)
+    </div>{{-- tutup halaman 1 --}}
+
+    <div class="page-break halaman-2">
+        <div class="mini-kop d-flex justify-content-between align-items-end">
+            <div class="fw-bold text-uppercase">Rapor {{ $jenis_ujian->nama_jenis ?? 'Ujian' }}</div>
+            <div class="text-end">{{ strtoupper($siswa->nama) }} &middot; NIS {{ $siswa->nis }} &middot; {{ $siswa->kelas->nama_kelas ?? '-' }}</div>
+        </div>
+    @endif
+
     {{-- KOMPONEN NON-AKADEMIK KHUSUS SAS & SAT --}}
     @if($is_sas_rapor || $is_sat_rapor)
         @php
@@ -326,13 +344,17 @@
     </div>
 
    <script>
-    const halaman = document.querySelector('.page-break');
+    // Setiap halaman (1 dan 2) dipas sendiri-sendiri ke satu lembar A4
     function fitSatuHalaman() {
         const maxTinggi = (281 * 96 / 25.4) - 8;
-        for (let fs = 16; fs >= 7; fs -= 0.25) {
-            halaman.style.setProperty('--fs', fs + 'px');
-            if (halaman.scrollHeight <= maxTinggi) break;
-        }
+        document.querySelectorAll('.page-break').forEach(halaman => {
+            const maks = halaman.classList.contains('halaman-2') ? 13
+                       : (halaman.classList.contains('halaman-1') ? 14 : 16);
+            for (let fs = maks; fs >= 7; fs -= 0.25) {
+                halaman.style.setProperty('--fs', fs + 'px');
+                if (halaman.scrollHeight <= maxTinggi) break;
+            }
+        });
     }
     window.addEventListener('beforeprint', fitSatuHalaman);
     window.addEventListener('load', fitSatuHalaman);
