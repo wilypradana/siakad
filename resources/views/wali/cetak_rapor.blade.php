@@ -34,7 +34,9 @@
     .signature-section p { font-size: 1em !important; line-height: 1.2 !important; }
     .signature-section .mb-5 { margin-bottom: 4em !important; }
     .signature-section .row.text-center.mt-3 { margin-top: 0.5em !important; }
-        .capaian-box {
+        .capaian-box { text-align: justify; text-justify: inter-word; }
+    .capaian-box > div { text-align: justify; }
+    .capaian-box {
         background: transparent;
         border: none;
         padding: 0;
@@ -177,7 +179,7 @@
                             {{ $nilai ? ($is_sts_rapor ? $nilai->nilai_ujian : $nilai->nilai_akhir) : '-' }}
                         </td>
                         @if(!$is_sts_rapor)
-                            <td style="font-size: 0.85em; padding: 5px 7px; text-align: left; vertical-align: middle;">
+                            <td style="font-size: 0.85em; padding: 5px 7px; text-align: justify; text-justify: inter-word; vertical-align: middle;">
                                 @if($nilai)
                                     @php
                                         // Bersihkan titik ganda di akhir kalimat
